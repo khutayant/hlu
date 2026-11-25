@@ -4,6 +4,8 @@ import { parseGender } from './gender.tool';
 
 export type UpdateEmployeeDto = {
   titleId?: string | null;
+  /** Import helper — resolved by exact name when set without `titleId`. */
+  titleName?: string | null;
   displayName?: string;
   focalNo?: string;
   gender?: GenderEnum;
@@ -68,6 +70,12 @@ export function parseUpdateEmployeeDto(body: unknown): UpdateEmployeeDto {
 
   if ('titleId' in record) {
     dto.titleId = optionalTrimmedString(record, 'titleId') ?? null;
+  }
+  if ('titleName' in record || 'title' in record) {
+    dto.titleName =
+      optionalTrimmedString(record, 'titleName') ??
+      optionalTrimmedString(record, 'title') ??
+      null;
   }
 
   if ('displayName' in record) {

@@ -449,6 +449,7 @@ export class EmployeeService {
         existingByFocal.id,
         {
           titleId: dto.titleId !== undefined ? dto.titleId : undefined,
+          titleName: dto.titleName !== undefined ? dto.titleName : undefined,
           displayName: dto.displayName,
           gender: dto.gender,
           townshipId: dto.townshipId !== undefined ? dto.townshipId : undefined,
@@ -502,8 +503,12 @@ export class EmployeeService {
       updatedBy: actor?.id ?? null,
     });
 
-    if (dto.titleId) {
-      employee.title = await this.resolveTitle(dto.titleId);
+    const title = await this.resolveTitle({
+      titleId: dto.titleId,
+      titleName: dto.titleName,
+    });
+    if (title) {
+      employee.title = title;
     }
     if (dto.userId) {
       employee.user = await this.resolveLinkableUser(dto.userId);
@@ -521,12 +526,11 @@ export class EmployeeService {
   async update(id: string, dto: UpdateEmployeeDto, actor?: AuthUser) {
     const employee = await this.findEmployeeOrFail(id);
 
-    if (dto.titleId !== undefined) {
-      if (dto.titleId === null) {
-        employee.title = null;
-      } else {
-        employee.title = await this.resolveTitle(dto.titleId);
-      }
+    if (dto.titleId !== undefined || dto.titleName !== undefined) {
+      employee.title = await this.resolveTitle({
+        titleId: dto.titleId,
+        titleName: dto.titleName,
+      });
     }
     if (dto.displayName !== undefined) {
       employee.displayName = dto.displayName;
@@ -692,17 +696,38 @@ export class EmployeeService {
     throw new BadRequestException('positionId or positionName is required');
   }
 
-  private async resolveTitle(titleId: string): Promise<TitleMaster> {
-    if (!UUID_RE.test(titleId)) {
-      throw new BadRequestException('Invalid title id');
+  private async resolveTitle(options: {
+    titleId?: string | null;
+    titleName?: string | null;
+  }): Promise<TitleMaster | null> {
+    const titleId = options.titleId?.trim() || null;
+    const titleName = options.titleName?.trim() || null;
+
+    if (titleId) {
+      if (!UUID_RE.test(titleId)) {
+        throw new BadRequestException('Invalid title id');
+      }
+      const byId = await this.titleRepository.findOne({
+        where: { id: titleId, active: true },
+      });
+      if (!byId) {
+        throw new NotFoundException('Title not found');
+      }
+      return byId;
     }
-    const title = await this.titleRepository.findOne({
-      where: { id: titleId, active: true },
-    });
-    if (!title) {
-      throw new NotFoundException('Title not found');
+
+    if (titleName) {
+      const byName = await this.titleRepository.findOne({
+        where: { name: titleName, active: true },
+      });
+      if (!byName) {
+        throw new NotFoundException(`Title not found: ${titleName}`);
+      }
+      return byName;
     }
-    return title;
+
+    // Explicit clear / omitted optional title.
+    return null;
   }
 
   private async resolveProfileImage(fileId: string): Promise<FileInfo> {

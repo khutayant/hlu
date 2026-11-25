@@ -5,6 +5,8 @@ import { parseGender } from './gender.tool';
 export type CreateEmployeeDto = {
   employeeNo?: string | null;
   titleId?: string | null;
+  /** Import helper — resolved by exact name when `titleId` omitted. */
+  titleName?: string | null;
   displayName: string;
   focalNo: string;
   gender: GenderEnum;
@@ -97,9 +99,15 @@ export function parseCreateEmployeeDto(body: unknown): CreateEmployeeDto {
     throw new Error('experience is required');
   }
 
+  const titleId = optionalTrimmedString(record, 'titleId');
+  const titleName =
+    optionalTrimmedString(record, 'titleName') ??
+    optionalTrimmedString(record, 'title');
+
   return {
     employeeNo: optionalTrimmedString(record, 'employeeNo'),
-    titleId: optionalTrimmedString(record, 'titleId'),
+    titleId: titleId ?? null,
+    titleName: titleName ?? null,
     displayName,
     focalNo,
     gender,
