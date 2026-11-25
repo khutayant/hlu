@@ -1,9 +1,10 @@
 import {
   CheckCircleOutlined,
+  CloudServerOutlined,
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
-  ImportOutlined,
+  ExclamationCircleFilled,
   InfoCircleOutlined,
   MoreOutlined,
   UploadOutlined,
@@ -17,7 +18,9 @@ import {
   Form,
   Input,
   Modal,
+  Popover,
   Segmented,
+  Select,
   Space,
   Table,
   Tag,
@@ -28,6 +31,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import type { TableRowSelection } from 'antd/es/table/interface';
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -37,11 +41,11 @@ import {
   type Key,
   type ReactNode,
 } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
-  importMeetingAttendanceRequest,
-  resolveMeetingAttendanceImportRequest,
-} from '../../../handlers/meeting-attendance.handler';
-import { useDialog } from '../../../providers/dialog.provider';
+  listTitlesRequest,
+  type Title,
+} from '../../../handlers/title.handler';
 import { useI18n } from '../../../providers/i18n.provider';
 import { useToast } from '../../../providers/toast.provider';
 import {
@@ -58,6 +62,11 @@ import {
 
 type ValidityFilter = 'valid' | 'invalid';
 
+export type MeetingAttendanceImportCheckServerState = {
+  rows: AttendanceImportRow[];
+  fileName?: string | null;
+};
+
 const CELL_CONTROL_STYLE: CSSProperties = {
   width: '100%',
   maxWidth: '100%',
@@ -70,6 +79,108 @@ const CELL_CONTROL_STYLE: CSSProperties = {
 
 function errorCellProps(hasError: boolean) {
   return hasError ? { className: 'employee-import-cell-invalid' } : {};
+}
+
+function TitleSelectCell({
+  value,
+  unmatched,
+  errorDetail,
+  options,
+  loading,
+  disabled,
+  placeholder,
+  onChange,
+}: {
+  value: string;
+  unmatched: boolean;
+  errorDetail: string;
+  options: { value: string; label: string }[];
+  loading?: boolean;
+  disabled?: boolean;
+  placeholder: string;
+  onChange: (next: string) => void;
+}) {
+  const { token } = theme.useToken();
+  const trimmed = value.trim();
+
+  if (unmatched && trimmed) {
+    return (
+      <Flex
+        align='center'
+        gap={6}
+        style={{
+          width: '100%',
+          minHeight: 24,
+          marginBlock: -4,
+          marginInline: -8,
+          paddingBlock: 4,
+          paddingInline: 8,
+          boxSizing: 'border-box',
+          background: token.colorErrorBg,
+        }}
+      >
+        <Typography.Text
+          type='danger'
+          ellipsis={{ tooltip: trimmed }}
+          style={{ flex: 1, minWidth: 0, lineHeight: '22px' }}
+        >
+          {trimmed}
+        </Typography.Text>
+        <Popover
+          trigger='click'
+          placement='left'
+          title={placeholder}
+          content={
+            <div style={{ maxWidth: 280 }}>
+              <Typography.Text type='danger'>{errorDetail}</Typography.Text>
+              <div style={{ marginTop: 8 }}>
+                <Select
+                  size='small'
+                  showSearch
+                  allowClear
+                  optionFilterProp='label'
+                  placeholder={placeholder}
+                  style={{ width: '100%' }}
+                  popupMatchSelectWidth={false}
+                  options={options}
+                  loading={loading}
+                  disabled={disabled}
+                  onChange={(next) => onChange(next ?? '')}
+                />
+              </div>
+            </div>
+          }
+        >
+          <Button
+            type='text'
+            size='small'
+            danger
+            disabled={disabled}
+            icon={<ExclamationCircleFilled />}
+            aria-label={errorDetail}
+            style={{ flexShrink: 0, width: 22, height: 22, padding: 0 }}
+          />
+        </Popover>
+      </Flex>
+    );
+  }
+
+  return (
+    <Select
+      size='small'
+      showSearch
+      allowClear
+      optionFilterProp='label'
+      value={trimmed || undefined}
+      disabled={disabled}
+      loading={loading}
+      placeholder={placeholder}
+      style={CELL_CONTROL_STYLE}
+      popupMatchSelectWidth={false}
+      options={options}
+      onChange={(next) => onChange(next ?? '')}
+    />
+  );
 }
 
 function ErrorCell({
@@ -114,7 +225,7 @@ function ErrorCell({
 
 function buildStatusErrorTooltip(row: AttendanceImportRow): ReactNode {
   const lines: string[] = [];
-  for (const field of ['name', 'focalNo', 'remark'] as const) {
+  for (const field of ['title', 'name', 'focalNo', 'remark'] as const) {
     const message = row.errors[field];
     if (message) {
       lines.push(message);
@@ -140,15 +251,14 @@ function buildStatusErrorTooltip(row: AttendanceImportRow): ReactNode {
 /** Mass-import attendance rows (Name / Focal No / Remark) for a meeting. */
 export function MeetingAttendanceImportPanel({
   meetingId,
-  onClose,
 }: {
   meetingId: string;
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   const { t } = useI18n();
   const { token } = theme.useToken();
   const { showToast } = useToast();
-  const { confirmDialog } = useDialog();
+  const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [rows, setRows] = useState<AttendanceImportRow[]>([]);
@@ -157,11 +267,13 @@ export function MeetingAttendanceImportPanel({
     useState<ValidityFilter>('invalid');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(100);
-  const [importing, setImporting] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
   const [editRow, setEditRow] = useState<AttendanceImportRow | null>(null);
   const [editForm] = Form.useForm<Record<AttendanceImportColumn, string>>();
+  const [titles, setTitles] = useState<Title[]>([]);
+  const [titlesLoading, setTitlesLoading] = useState(true);
+  const [titlesLoaded, setTitlesLoaded] = useState(false);
 
   const messages = useMemo<AttendanceImportMessages>(
     () => ({
@@ -182,14 +294,85 @@ export function MeetingAttendanceImportPanel({
     [t],
   );
 
-  const revalidate = (nextRows: AttendanceImportRow[]) =>
-    validateAttendanceImportRows(nextRows, messages);
+  const titleNameSet = useMemo(
+    () => new Set(titles.map((title) => title.name)),
+    [titles],
+  );
+
+  const titleOptions = useMemo(
+    () =>
+      titles.map((title) => ({
+        value: title.name,
+        label: title.name,
+      })),
+    [titles],
+  );
+
+  const applyTitleMatchErrors = useCallback(
+    (nextRows: AttendanceImportRow[]) => {
+      if (!titlesLoaded) {
+        return nextRows;
+      }
+      return nextRows.map((row) => {
+        const name = row.title.trim();
+        if (!name) {
+          const errors = { ...row.errors };
+          delete errors.title;
+          return { ...row, errors };
+        }
+        const errors = { ...row.errors };
+        if (!titleNameSet.has(name)) {
+          errors.title = t('meetingAttendancePanel.import.titleNotFound', {
+            name,
+          });
+        } else {
+          delete errors.title;
+        }
+        return { ...row, errors };
+      });
+    },
+    [titleNameSet, titlesLoaded, t],
+  );
+
+  const revalidate = useCallback(
+    (nextRows: AttendanceImportRow[]) =>
+      applyTitleMatchErrors(validateAttendanceImportRows(nextRows, messages)),
+    [applyTitleMatchErrors, messages],
+  );
 
   useEffect(() => {
-    setRows((current) =>
-      current.length ? validateAttendanceImportRows(current, messages) : current,
-    );
-  }, [messages]);
+    let cancelled = false;
+    void (async () => {
+      setTitlesLoading(true);
+      try {
+        const result = await listTitlesRequest({
+          page: 1,
+          limit: 500,
+          active: true,
+        });
+        if (!cancelled) {
+          setTitles(result.items);
+          setTitlesLoaded(true);
+        }
+      } catch {
+        if (!cancelled) {
+          setTitles([]);
+          setTitlesLoaded(true);
+        }
+      } finally {
+        if (!cancelled) {
+          setTitlesLoading(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    setRows((current) => (current.length ? revalidate(current) : current));
+  }, [revalidate]);
 
   const validCount = useMemo(
     () => rows.filter((row) => isAttendanceImportRowValid(row)).length,
@@ -223,6 +406,7 @@ export function MeetingAttendanceImportPanel({
   const openEdit = (row: AttendanceImportRow) => {
     setEditRow(row);
     editForm.setFieldsValue({
+      title: row.title,
       name: row.name,
       focalNo: row.focalNo,
       remark: row.remark,
@@ -245,6 +429,7 @@ export function MeetingAttendanceImportPanel({
           row.key === editRow.key
             ? {
                 ...row,
+                title: values.title ?? '',
                 name: values.name ?? '',
                 focalNo: normalizeFocalNo(values.focalNo ?? ''),
                 remark: values.remark ?? '',
@@ -277,7 +462,6 @@ export function MeetingAttendanceImportPanel({
   const rowSelection: TableRowSelection<AttendanceImportRow> = {
     selectedRowKeys,
     onChange: (keys) => setSelectedRowKeys(keys),
-    getCheckboxProps: () => ({ disabled: importing }),
   };
 
   const onPickFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -297,7 +481,9 @@ export function MeetingAttendanceImportPanel({
         return;
       }
       setFileName(file.name);
-      setRows(validateAttendanceImportRows(parsed, messages));
+      setRows(
+        applyTitleMatchErrors(validateAttendanceImportRows(parsed, messages)),
+      );
       setSelectedRowKeys([]);
       setValidityFilter('invalid');
       setPage(1);
@@ -316,11 +502,13 @@ export function MeetingAttendanceImportPanel({
 
   const onDownloadTemplate = () => {
     void downloadAttendanceImportTemplate({
+      title: 'title',
       name: 'name',
       focalNo: 'focalNo',
       remark: 'remark',
       sheetName: 'Attendance',
       filename: 'meeting-attendance-import-template.xlsx',
+      titleNames: titles.map((title) => title.name),
     }).catch((error: unknown) => {
       showToast({
         message:
@@ -332,162 +520,24 @@ export function MeetingAttendanceImportPanel({
     });
   };
 
-  const onImport = async () => {
-    let checkedRows = validateAttendanceImportRows(rows, messages);
-    setRows(checkedRows);
-
-    let validRows = checkedRows.filter((row) =>
+  const onCheckServer = () => {
+    const correctRows = revalidate(rows).filter((row) =>
       isAttendanceImportRowValid(row),
     );
-    if (validRows.length === 0) {
+    if (correctRows.length === 0) {
       showToast({
         message: t('meetingAttendancePanel.import.noValidRows'),
         severity: 'warning',
       });
       return;
     }
-
-    const confirmedImport = await confirmDialog({
-      title: t('meetingAttendancePanel.import.confirmTitle'),
-      message: t('meetingAttendancePanel.import.confirmMessage', {
-        count: validRows.length,
-      }),
-      okText: t('meetingAttendancePanel.import.confirmOk'),
-      cancelText: t('common.cancel'),
+    const state: MeetingAttendanceImportCheckServerState = {
+      rows: correctRows,
+      fileName,
+    };
+    navigate(`/meeting/${meetingId}/attendance-import-check-server`, {
+      state,
     });
-    if (!confirmedImport) {
-      return;
-    }
-
-    setImporting(true);
-    try {
-      const resolve = await resolveMeetingAttendanceImportRequest({
-        meetingId,
-        focalNos: validRows.map((row) => row.focalNo),
-      });
-      const missing = new Set(resolve.missing);
-      const alreadyAttending = new Set(resolve.alreadyAttending);
-      const matchedByFocal = new Map(
-        resolve.found.map((item) => [item.focalNo, item.displayName]),
-      );
-
-      checkedRows = validateAttendanceImportRows(checkedRows, messages, {
-        missingFocalNos: missing,
-        alreadyAttendingFocalNos: alreadyAttending,
-        matchedByFocal,
-      });
-      setRows(checkedRows);
-      validRows = checkedRows.filter((row) => isAttendanceImportRowValid(row));
-
-      if (validRows.length === 0) {
-        setSelectedRowKeys([]);
-        setValidityFilter('invalid');
-        setPage(1);
-        showToast({
-          message: t('meetingAttendancePanel.import.noValidRows'),
-          severity: 'warning',
-        });
-        return;
-      }
-
-      const otherInvalidCount = checkedRows.length - validRows.length;
-      if (otherInvalidCount > 0) {
-        const confirmed = await confirmDialog({
-          title: t('meetingAttendancePanel.import.confirmIgnoreInvalidTitle'),
-          message: t(
-            'meetingAttendancePanel.import.confirmIgnoreInvalidMessage',
-            {
-              invalid: otherInvalidCount,
-              valid: validRows.length,
-            },
-          ),
-          okText: t('meetingAttendancePanel.import.confirmIgnoreInvalidOk'),
-          cancelText: t('common.cancel'),
-          danger: true,
-        });
-        if (!confirmed) {
-          setValidityFilter('invalid');
-          setPage(1);
-          return;
-        }
-      }
-
-      const result = await importMeetingAttendanceRequest({
-        meetingId,
-        rows: validRows.map((row) => ({
-          focalNo: row.focalNo,
-          remark: row.remark || null,
-        })),
-      });
-
-      const failureByFocal = new Map(
-        result.results
-          .filter((row) => !row.ok)
-          .map((row) => [row.focalNo, row.error ?? '']),
-      );
-      const successFocals = new Set(
-        result.results.filter((row) => row.ok).map((row) => row.focalNo),
-      );
-
-      const remaining = checkedRows
-        .filter((row) => !successFocals.has(row.focalNo))
-        .map((row) =>
-          failureByFocal.has(row.focalNo)
-            ? {
-                ...row,
-                importError:
-                  failureByFocal.get(row.focalNo) ||
-                  t('meetingAttendancePanel.import.rowFailed'),
-              }
-            : row,
-        );
-
-      if (remaining.length > 0) {
-        setRows(validateAttendanceImportRows(remaining, messages));
-        setSelectedRowKeys([]);
-        setValidityFilter('invalid');
-        setPage(1);
-        if (result.imported > 0) {
-          showToast({
-            message: t('meetingAttendancePanel.import.importSuccess', {
-              count: result.imported,
-            }),
-            severity: 'success',
-          });
-        }
-        if (result.failed > 0) {
-          showToast({
-            message: t('meetingAttendancePanel.import.importPartialFailed', {
-              count: result.failed,
-            }),
-            severity: 'error',
-          });
-        }
-        return;
-      }
-
-      setRows([]);
-      setSelectedRowKeys([]);
-      setFileName(null);
-      setPage(1);
-      showToast({
-        message: t('meetingAttendancePanel.import.importSuccess', {
-          count: result.imported,
-        }),
-        severity: 'success',
-      });
-      onClose();
-    } catch (error) {
-      showToast({
-        message:
-          error instanceof Error
-            ? error.message
-            : t('meetingAttendancePanel.import.checkFailed'),
-        severity: 'error',
-      });
-    } finally {
-      setImporting(false);
-    }
   };
 
   const columns: ColumnsType<AttendanceImportRow> = [
@@ -496,6 +546,36 @@ export function MeetingAttendanceImportPanel({
       key: 'index',
       width: 56,
       render: (_value, _row, index) => (page - 1) * pageSize + index + 1,
+    },
+    {
+      title: t('meetingAttendancePanel.import.columns.title'),
+      dataIndex: 'title',
+      width: 120,
+      onCell: (row) => {
+        const name = row.title.trim();
+        const unmatched =
+          titlesLoaded && Boolean(name) && !titleNameSet.has(name);
+        return errorCellProps(Boolean(row.errors.title) || unmatched);
+      },
+      render: (_value, row) => {
+        const name = row.title.trim();
+        const unmatched =
+          titlesLoaded && Boolean(name) && !titleNameSet.has(name);
+        return (
+          <TitleSelectCell
+            value={row.title}
+            unmatched={unmatched}
+            errorDetail={
+              row.errors.title ||
+              t('meetingAttendancePanel.import.titleNotFound', { name })
+            }
+            options={titleOptions}
+            loading={titlesLoading}
+            placeholder={t('meetingAttendancePanel.import.columns.title')}
+            onChange={(next) => updateField(row.key, 'title', next)}
+          />
+        );
+      },
     },
     {
       title: t('meetingAttendancePanel.import.columns.name'),
@@ -507,17 +587,9 @@ export function MeetingAttendanceImportPanel({
           <ErrorCell
             value={row.name}
             error={row.errors.name}
-            disabled={importing}
             maxLength={255}
             onChange={(value) => updateField(row.key, 'name', value)}
           />
-          {row.matchedName ? (
-            <Typography.Text type='secondary' style={{ fontSize: 11 }}>
-              {t('meetingAttendancePanel.import.matchedName', {
-                name: row.matchedName,
-              })}
-            </Typography.Text>
-          ) : null}
         </div>
       ),
     },
@@ -530,7 +602,6 @@ export function MeetingAttendanceImportPanel({
         <ErrorCell
           value={row.focalNo}
           error={row.errors.focalNo}
-          disabled={importing}
           maxLength={FOCAL_NO_MAX_LENGTH}
           onChange={(value) =>
             updateField(row.key, 'focalNo', normalizeFocalNo(value))
@@ -546,7 +617,6 @@ export function MeetingAttendanceImportPanel({
         <ErrorCell
           value={row.remark}
           error={row.errors.remark}
-          disabled={importing}
           maxLength={512}
           onChange={(value) => updateField(row.key, 'remark', value)}
         />
@@ -578,7 +648,6 @@ export function MeetingAttendanceImportPanel({
       align: 'center',
       render: (_value, row) => (
         <Dropdown
-          disabled={importing}
           menu={{
             items: [
               {
@@ -601,7 +670,6 @@ export function MeetingAttendanceImportPanel({
           <Button
             type='text'
             icon={<MoreOutlined />}
-            disabled={importing}
             aria-label={t('meetingAttendancePanel.import.actions.menu')}
           />
         </Dropdown>
@@ -634,34 +702,25 @@ export function MeetingAttendanceImportPanel({
             <Button
               icon={<InfoCircleOutlined />}
               aria-label={t('meetingAttendancePanel.import.infoButton')}
-              disabled={importing}
               onClick={() => setInfoOpen(true)}
             />
           </Tooltip>
-          <Button
-            icon={<DownloadOutlined />}
-            onClick={onDownloadTemplate}
-            disabled={importing}
-          >
+          <Button icon={<DownloadOutlined />} onClick={onDownloadTemplate}>
             {t('meetingAttendancePanel.import.downloadTemplate')}
           </Button>
           <Button
             icon={<UploadOutlined />}
-            disabled={importing}
             onClick={() => fileInputRef.current?.click()}
           >
             {t('meetingAttendancePanel.import.pickFile')}
           </Button>
           <Button
             type='primary'
-            icon={<ImportOutlined />}
-            loading={importing}
-            disabled={importing || validCount === 0}
-            onClick={() => void onImport()}
+            icon={<CloudServerOutlined />}
+            disabled={validCount === 0}
+            onClick={onCheckServer}
           >
-            {t('meetingAttendancePanel.import.importAction', {
-              count: validCount,
-            })}
+            {t('meetingAttendancePanel.import.checkServer')}
           </Button>
           <input
             ref={fileInputRef}
@@ -673,7 +732,7 @@ export function MeetingAttendanceImportPanel({
         </Flex>
       </Flex>
 
-      <Flex style={{ marginBottom: 12 }}>
+      <Flex wrap gap={12} align='center' style={{ marginBottom: 12 }}>
         <Segmented
           value={validityFilter}
           options={[
@@ -692,6 +751,9 @@ export function MeetingAttendanceImportPanel({
             setPage(1);
           }}
         />
+        <Typography.Text type='secondary' style={{ fontSize: 13 }}>
+          {t('meetingAttendancePanel.import.correctIncorrectHint')}
+        </Typography.Text>
       </Flex>
 
       {selectedRowKeys.length > 0 ? (
@@ -703,7 +765,6 @@ export function MeetingAttendanceImportPanel({
           </Typography.Text>
           <Button
             danger
-            disabled={importing}
             onClick={removeSelectedRows}
           >
             {t('meetingAttendancePanel.import.removeSelected', {
@@ -711,7 +772,6 @@ export function MeetingAttendanceImportPanel({
             })}
           </Button>
           <Button
-            disabled={importing}
             onClick={() => setSelectedRowKeys([])}
           >
             {t('meetingAttendancePanel.import.clearSelection')}
@@ -799,6 +859,11 @@ export function MeetingAttendanceImportPanel({
             </Typography.Title>
             <ul style={{ margin: 0, paddingInlineStart: 20 }}>
               <li>
+                <Typography.Text code>title</Typography.Text>
+                {' — '}
+                {t('meetingAttendancePanel.import.titleHint')}
+              </li>
+              <li>
                 <Typography.Text code>remark</Typography.Text>
                 {' — '}
                 {t('meetingAttendancePanel.fields.remark')}
@@ -819,6 +884,19 @@ export function MeetingAttendanceImportPanel({
         centered
       >
         <Form form={editForm} layout='vertical' style={{ marginTop: 8 }}>
+          <Form.Item
+            name='title'
+            label={t('meetingAttendancePanel.import.columns.title')}
+          >
+            <Select
+              showSearch
+              allowClear
+              optionFilterProp='label'
+              options={titleOptions}
+              loading={titlesLoading}
+              placeholder={t('meetingAttendancePanel.import.columns.title')}
+            />
+          </Form.Item>
           <Form.Item
             name='name'
             label={t('meetingAttendancePanel.import.columns.name')}

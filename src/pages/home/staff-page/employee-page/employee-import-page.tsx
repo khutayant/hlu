@@ -1,10 +1,10 @@
 import {
   CheckCircleOutlined,
+  CloudServerOutlined,
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
   EyeOutlined,
-  ImportOutlined,
   InfoCircleOutlined,
   MoreOutlined,
   UploadOutlined,
@@ -41,8 +41,9 @@ import {
   type ReactNode,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { createEmployeeRequest } from '../../../../handlers/employee.handler';
-import { useDialog } from '../../../../providers/dialog.provider';
+import { listPositionsRequest } from '../../../../handlers/position.handler';
+import { listTitlesRequest } from '../../../../handlers/title.handler';
+import { listTownshipsRequest } from '../../../../handlers/township.handler';
 import { useI18n } from '../../../../providers/i18n.provider';
 import {
   RibbonTitle,
@@ -51,11 +52,10 @@ import {
 import { useToast } from '../../../../providers/toast.provider';
 import {
   EMPLOYEE_GENDERS,
-  EMPLOYEE_IMPORT_TEMPLATE_CSV,
   FOCAL_NO_MAX_LENGTH,
+  downloadEmployeeImportTemplate,
   isEmployeeImportRowValid,
   parseEmployeeImportCsv,
-  toCreateEmployeeInput,
   validateEmployeeImportRows,
   type EmployeeImportColumn,
   type EmployeeImportMessages,
@@ -81,6 +81,7 @@ function errorCellProps(hasError: boolean) {
 
 const IMPORT_ERROR_FIELD_ORDER: EmployeeImportColumn[] = [
   'displayName',
+  'title',
   'focalNo',
   'gender',
   'townshipName',
@@ -165,7 +166,6 @@ function EmployeeImportPage() {
   const { t } = useI18n();
   const { token } = theme.useToken();
   const { showToast } = useToast();
-  const { confirmDialog } = useDialog();
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -175,8 +175,8 @@ function EmployeeImportPage() {
     useState<ValidityFilter>('invalid');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(100);
-  const [importing, setImporting] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [templateDownloading, setTemplateDownloading] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [detailRow, setDetailRow] = useState<EmployeeImportRow | null>(null);
   const [editRow, setEditRow] = useState<EmployeeImportRow | null>(null);
@@ -253,6 +253,7 @@ function EmployeeImportPage() {
     setEditRow(row);
     editForm.setFieldsValue({
       displayName: row.displayName,
+      title: row.title,
       focalNo: row.focalNo,
       gender: row.gender,
       townshipName: row.townshipName,
@@ -283,6 +284,7 @@ function EmployeeImportPage() {
             ? {
                 ...row,
                 displayName: values.displayName ?? '',
+                title: values.title ?? '',
                 focalNo: (values.focalNo ?? '').toUpperCase(),
                 gender: values.gender ?? '',
                 townshipName: values.townshipName ?? '',
@@ -322,7 +324,6 @@ function EmployeeImportPage() {
   const rowSelection: TableRowSelection<EmployeeImportRow> = {
     selectedRowKeys,
     onChange: (keys) => setSelectedRowKeys(keys),
-    getCheckboxProps: () => ({ disabled: importing }),
   };
 
   const actionsTitle = t('employeePage.import.actionsColumn');
@@ -363,162 +364,47 @@ function EmployeeImportPage() {
     }
   };
 
-  const downloadTemplate = () => {
-    const blob = new Blob([EMPLOYEE_IMPORT_TEMPLATE_CSV], {
-      type: 'text/csv;charset=utf-8',
-    });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'employee-import-template.csv';
-    anchor.click();
-    URL.revokeObjectURL(url);
+  const downloadTemplate = async () => {
+    setTemplateDownloading(true);
+    try {
+      const [titleResult, townshipResult, positionResult] = await Promise.all([
+        listTitlesRequest({ page: 1, limit: 500, active: true }),
+        listTownshipsRequest({ page: 1, limit: 500, active: true }),
+        listPositionsRequest({ page: 1, limit: 500, active: true }),
+      ]);
+      await downloadEmployeeImportTemplate({
+        titleNames: titleResult.items.map((item) => item.name),
+        townshipNames: townshipResult.items.map((item) => item.name),
+        positionNames: positionResult.items.map((item) => item.name),
+        filename: 'employee-import-template.xlsx',
+      });
+    } catch (error) {
+      showToast({
+        message:
+          error instanceof Error
+            ? error.message
+            : t('employeePage.import.templateDownloadFailed'),
+        severity: 'error',
+      });
+    } finally {
+      setTemplateDownloading(false);
+    }
   };
 
-  const onImport = async () => {
-    let checkedRows = validateEmployeeImportRows(rows, messages);
-    setRows(checkedRows);
-
-    let validRows = checkedRows.filter((row) =>
-      isEmployeeImportRowValid(row),
+  const onCheckServer = () => {
+    const correctRows = validateEmployeeImportRows(rows, messages).filter(
+      (row) => isEmployeeImportRowValid(row),
     );
-    if (validRows.length === 0) {
+    if (correctRows.length === 0) {
       showToast({
         message: t('employeePage.import.noValidRows'),
         severity: 'warning',
       });
       return;
     }
-
-    const confirmedImport = await confirmDialog({
-      title: t('employeePage.import.confirmTitle'),
-      message: t('employeePage.import.confirmMessage', {
-        count: validRows.length,
-      }),
-      okText: t('employeePage.import.confirmOk'),
-      cancelText: t('common.cancel'),
+    navigate('/staff/employee/import/check-server', {
+      state: { rows: correctRows, fileName },
     });
-    if (!confirmedImport) {
-      return;
-    }
-
-    setImporting(true);
-    try {
-      // TEMP (employee list reseed): allow existing focalNos — server create upserts.
-      // Revert: restore DB duplicate check + skip-existing flow below.
-      const duplicateSet = new Set<string>();
-      const skippedDbDupCount = 0;
-
-      if (validRows.length === 0) {
-        setSelectedRowKeys([]);
-        setValidityFilter('invalid');
-        setPage(1);
-        showToast({
-          message: t('employeePage.import.noValidRows'),
-          severity: 'warning',
-        });
-        return;
-      }
-
-      const otherInvalidCount =
-        checkedRows.length - validRows.length - skippedDbDupCount;
-      if (otherInvalidCount > 0) {
-        const confirmed = await confirmDialog({
-          title: t('employeePage.import.confirmIgnoreInvalidTitle'),
-          message: t('employeePage.import.confirmIgnoreInvalidMessage', {
-            invalid: otherInvalidCount,
-            valid: validRows.length,
-          }),
-          okText: t('employeePage.import.confirmIgnoreInvalidOk'),
-          cancelText: t('common.cancel'),
-          danger: true,
-        });
-        if (!confirmed) {
-          setValidityFilter('invalid');
-          setPage(1);
-          return;
-        }
-      }
-
-      const successKeys = new Set<string>();
-      const failureMap = new Map<string, string>();
-
-      for (const row of validRows) {
-        try {
-          await createEmployeeRequest(toCreateEmployeeInput(row));
-          successKeys.add(row.key);
-        } catch (error) {
-          failureMap.set(
-            row.key,
-            error instanceof Error
-              ? error.message
-              : t('employeePage.import.rowFailed'),
-          );
-        }
-      }
-
-      const remainingBase = checkedRows
-        .filter((row) => !successKeys.has(row.key))
-        .map((row) =>
-          failureMap.has(row.key)
-            ? { ...row, importError: failureMap.get(row.key) ?? null }
-            : row,
-        );
-
-      if (remainingBase.length > 0) {
-        setRows(validateEmployeeImportRows(remainingBase, messages, duplicateSet));
-        setSelectedRowKeys([]);
-        setValidityFilter('invalid');
-        setPage(1);
-        if (successKeys.size > 0) {
-          showToast({
-            message: t('employeePage.import.importSuccess', {
-              count: successKeys.size,
-            }),
-            severity: 'success',
-          });
-        }
-        if (skippedDbDupCount > 0) {
-          showToast({
-            message: t('employeePage.import.skippedDbDuplicates', {
-              count: skippedDbDupCount,
-            }),
-            severity: 'warning',
-          });
-        }
-        if (failureMap.size > 0) {
-          showToast({
-            message: t('employeePage.import.importPartialFailed', {
-              count: failureMap.size,
-            }),
-            severity: 'error',
-          });
-        }
-        return;
-      }
-
-      setRows([]);
-      setSelectedRowKeys([]);
-      setFileName(null);
-      setPage(1);
-      showToast({
-        message: t('employeePage.import.importSuccess', {
-          count: successKeys.size,
-        }),
-        severity: 'success',
-      });
-      navigate('/staff/employee');
-    } catch (error) {
-      showToast({
-        message:
-          error instanceof Error
-            ? error.message
-            : t('employeePage.import.checkDuplicatesFailed'),
-        severity: 'error',
-      });
-    } finally {
-      setImporting(false);
-    }
   };
 
   useSetRibbon(
@@ -527,19 +413,18 @@ function EmployeeImportPage() {
       <Space style={{ marginInlineStart: 'auto', flexShrink: 0 }}>
         <Button
           type='primary'
-          icon={<ImportOutlined />}
-          loading={importing}
-          disabled={importing || validCount === 0}
-          onClick={() => void onImport()}
+          icon={<CloudServerOutlined />}
+          disabled={validCount === 0}
+          onClick={onCheckServer}
         >
-          {t('employeePage.import.importAction', { count: validCount })}
+          {t('employeePage.import.checkServer')}
         </Button>
         <Button onClick={() => navigate('/staff/employee')}>
           {t('common.close')}
         </Button>
       </Space>
     </>,
-    [title, description, navigate, t, importing, validCount],
+    [title, description, navigate, t, validCount, rows, messages, fileName],
   );
 
   const columns: ColumnsType<EmployeeImportRow> = [
@@ -558,9 +443,22 @@ function EmployeeImportPage() {
         <ErrorCell
           value={row.displayName}
           error={row.errors.displayName}
-          disabled={importing}
           maxLength={255}
           onChange={(next) => updateField(row.key, 'displayName', next)}
+        />
+      ),
+    },
+    {
+      title: t('employeePage.fields.title'),
+      dataIndex: 'title',
+      width: 100,
+      onCell: (row) => errorCellProps(Boolean(row.errors.title)),
+      render: (_value, row) => (
+        <ErrorCell
+          value={row.title}
+          error={row.errors.title}
+          maxLength={64}
+          onChange={(next) => updateField(row.key, 'title', next)}
         />
       ),
     },
@@ -573,7 +471,6 @@ function EmployeeImportPage() {
         <ErrorCell
           value={row.focalNo}
           error={row.errors.focalNo}
-          disabled={importing}
           maxLength={FOCAL_NO_MAX_LENGTH}
           onChange={(next) =>
             updateField(row.key, 'focalNo', next.toUpperCase())
@@ -592,7 +489,6 @@ function EmployeeImportPage() {
             size='small'
             value={row.gender || undefined}
             status={row.errors.gender ? 'error' : undefined}
-            disabled={importing}
             style={CELL_CONTROL_STYLE}
             placeholder={t('employeePage.fields.gender')}
             options={EMPLOYEE_GENDERS.map((value) => ({
@@ -623,7 +519,6 @@ function EmployeeImportPage() {
         <ErrorCell
           value={row.townshipName}
           error={row.errors.townshipName}
-          disabled={importing}
           maxLength={255}
           onChange={(next) => updateField(row.key, 'townshipName', next)}
         />
@@ -638,7 +533,6 @@ function EmployeeImportPage() {
         <ErrorCell
           value={row.position}
           error={row.errors.position}
-          disabled={importing}
           maxLength={255}
           onChange={(next) => updateField(row.key, 'position', next)}
         />
@@ -653,7 +547,6 @@ function EmployeeImportPage() {
         <ErrorCell
           value={row.experience}
           error={row.errors.experience}
-          disabled={importing}
           maxLength={255}
           onChange={(next) => updateField(row.key, 'experience', next)}
         />
@@ -668,7 +561,6 @@ function EmployeeImportPage() {
         <ErrorCell
           value={row.email}
           error={row.errors.email}
-          disabled={importing}
           maxLength={255}
           onChange={(next) => updateField(row.key, 'email', next)}
         />
@@ -681,7 +573,6 @@ function EmployeeImportPage() {
       render: (_value, row) => (
         <ErrorCell
           value={row.phone}
-          disabled={importing}
           maxLength={32}
           onChange={(next) => updateField(row.key, 'phone', next)}
         />
@@ -696,7 +587,6 @@ function EmployeeImportPage() {
         <ErrorCell
           value={row.hireDate}
           error={row.errors.hireDate}
-          disabled={importing}
           maxLength={10}
           onChange={(next) => updateField(row.key, 'hireDate', next)}
         />
@@ -711,7 +601,6 @@ function EmployeeImportPage() {
         <ErrorCell
           value={row.endDate}
           error={row.errors.endDate}
-          disabled={importing}
           maxLength={10}
           onChange={(next) => updateField(row.key, 'endDate', next)}
         />
@@ -724,7 +613,6 @@ function EmployeeImportPage() {
       render: (_value, row) => (
         <ErrorCell
           value={row.remark}
-          disabled={importing}
           maxLength={512}
           onChange={(next) => updateField(row.key, 'remark', next)}
         />
@@ -791,14 +679,12 @@ function EmployeeImportPage() {
             type='text'
             size='small'
             danger
-            disabled={importing}
             icon={<DeleteOutlined />}
             aria-label={t('employeePage.import.actions.remove')}
             onClick={() => removeRow(row.key)}
           />
           <Dropdown
             trigger={['click']}
-            disabled={importing}
             menu={{
               items: [
                 {
@@ -820,7 +706,6 @@ function EmployeeImportPage() {
               type='text'
               size='small'
               icon={<MoreOutlined />}
-              disabled={importing}
               aria-label={t('employeePage.import.actions.menu')}
             />
           </Dropdown>
@@ -870,21 +755,19 @@ function EmployeeImportPage() {
               <Button
                 icon={<InfoCircleOutlined />}
                 aria-label={t('employeePage.import.infoButton')}
-                disabled={importing}
                 onClick={() => setInfoOpen(true)}
               />
             </Tooltip>
             <Button
               icon={<DownloadOutlined />}
-              onClick={downloadTemplate}
-              disabled={importing}
+              loading={templateDownloading}
+              onClick={() => void downloadTemplate()}
             >
               {t('employeePage.import.downloadTemplate')}
             </Button>
             <Button
               type='primary'
               icon={<UploadOutlined />}
-              disabled={importing}
               onClick={() => fileInputRef.current?.click()}
             >
               {t('employeePage.import.pickFile')}
@@ -969,6 +852,11 @@ function EmployeeImportPage() {
               </Typography.Title>
               <ul style={{ margin: 0, paddingInlineStart: 20 }}>
                 <li>
+                  <Typography.Text code>title</Typography.Text>
+                  {' — '}
+                  {t('employeePage.fields.title')}
+                </li>
+                <li>
                   <Typography.Text code>email</Typography.Text>
                   {' — '}
                   {t('employeePage.fields.email')}
@@ -1029,6 +917,11 @@ function EmployeeImportPage() {
                   key: 'displayName',
                   label: t('employeePage.fields.displayName'),
                   children: detailRow.displayName || '—',
+                },
+                {
+                  key: 'title',
+                  label: t('employeePage.fields.title'),
+                  children: detailRow.title || '—',
                 },
                 {
                   key: 'focalNo',
@@ -1125,6 +1018,12 @@ function EmployeeImportPage() {
               ]}
             >
               <Input maxLength={255} />
+            </Form.Item>
+            <Form.Item name='title' label={t('employeePage.fields.title')}>
+              <Input
+                maxLength={64}
+                placeholder={t('employeePage.fields.titlePlaceholder')}
+              />
             </Form.Item>
             <Flex gap={12} wrap>
               <Form.Item
@@ -1256,7 +1155,6 @@ function EmployeeImportPage() {
               <Button
                 danger
                 icon={<DeleteOutlined />}
-                disabled={importing}
                 onClick={removeSelectedRows}
               >
                 {t('employeePage.import.removeSelected', {
@@ -1264,7 +1162,6 @@ function EmployeeImportPage() {
                 })}
               </Button>
               <Button
-                disabled={importing}
                 onClick={() => setSelectedRowKeys([])}
               >
                 {t('employeePage.import.clearSelection')}
@@ -1277,7 +1174,6 @@ function EmployeeImportPage() {
           rowKey='key'
           size='small'
           className='employee-import-table'
-          loading={importing}
           columns={columns}
           dataSource={filteredRows}
           rowSelection={rowSelection}

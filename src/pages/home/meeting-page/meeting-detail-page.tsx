@@ -22,6 +22,7 @@ import { useI18n } from '../../../providers/i18n.provider';
 import { RibbonTitle, useSetRibbon } from '../../../providers/ribbon.provider';
 import { useToast } from '../../../providers/toast.provider';
 import { MeetingAttendanceAnalysisPanel } from './meeting-attendance-analysis-panel';
+import { MeetingAttendanceImportCheckServerPanel } from './meeting-attendance-import-check-server-panel';
 import { MeetingAttendanceImportPanel } from './meeting-attendance-import-panel';
 import { MeetingAttendancePanel } from './meeting-attendance-panel';
 import { MeetingDetailPanel } from './meeting-detail-panel';
@@ -39,6 +40,7 @@ const MEETING_SECTIONS = [
   'details',
   'attendance',
   'attendance-import',
+  'attendance-import-check-server',
   'attendance-analysis',
   'allowance',
   'reports',
@@ -80,6 +82,10 @@ function MeetingDetailPage() {
       <RibbonTitle title={title} description={description} />
       <Button
         onClick={() => {
+          if (section === 'attendance-import-check-server' && id) {
+            navigate(`/meeting/${id}/attendance-import`);
+            return;
+          }
           if (section === 'attendance-import' && id) {
             navigate(`/meeting/${id}/attendance`);
             return;
@@ -166,10 +172,11 @@ function MeetingDetailPage() {
     mainContent = <MeetingAttendancePanel meetingId={meeting.id} />;
   } else if (section === 'attendance-import') {
     mainContent = (
-      <MeetingAttendanceImportPanel
-        meetingId={meeting.id}
-        onClose={() => navigate(`/meeting/${meeting.id}/attendance`)}
-      />
+      <MeetingAttendanceImportPanel meetingId={meeting.id} />
+    );
+  } else if (section === 'attendance-import-check-server') {
+    mainContent = (
+      <MeetingAttendanceImportCheckServerPanel meetingId={meeting.id} />
     );
   } else if (section === 'attendance-analysis') {
     mainContent = <MeetingAttendanceAnalysisPanel meeting={meeting} />;
@@ -224,7 +231,10 @@ function MeetingDetailPage() {
         <Menu
           mode={isMobile ? 'horizontal' : 'vertical'}
           selectedKeys={[
-            section === 'attendance-import' ? 'attendance' : section,
+            section === 'attendance-import' ||
+            section === 'attendance-import-check-server'
+              ? 'attendance'
+              : section,
           ]}
           onClick={({ key }) => {
             navigate(`/meeting/${id}/${key}`);

@@ -419,9 +419,13 @@ const en = {
       infoButton: 'Import format help',
       infoTitle: 'Attendance import guide',
       infoIntro:
-        'Prepare an Excel or CSV with a header row. Name is for verification only and is not saved. Focal no must match an existing employee.',
+        'Step 1: Correct vs Incorrect (required fields, file duplicates, title). Step 2: Check Server for attendees already on this meeting.',
       infoMandatoryTitle: 'Mandatory columns',
       infoOptionalTitle: 'Optional columns',
+      titleHint:
+        'Optional admin verification only — pick from the title list; not stored in the database.',
+      titleNotFound:
+        'Title "{{name}}" does not match any active title in the system. Choose a valid title.',
       nameHint:
         'Required for admin verification only — not stored in the database.',
       nameRequired: 'Name is required',
@@ -433,6 +437,10 @@ const en = {
       templateFailed: 'Failed to download template.',
       filterValid: 'Correct',
       filterInvalid: 'Incorrect',
+      correctIncorrectHint:
+        'This step checks data completion and correctness.',
+      filterReady: 'Ready',
+      filterDuplicate: 'Already attending',
       status: 'Status',
       editTitle: 'Edit row',
       actionsColumn: 'Actions',
@@ -446,9 +454,9 @@ const en = {
       clearSelection: 'Clear selection',
       rowCount: '{{count}} rows',
       filteredTotal: '{{count}} rows',
-      noValidRows: 'No valid rows to import. Fix invalid rows first.',
+      noValidRows: 'No correct rows to check. Fix Incorrect rows first.',
       confirmTitle: 'Import attendance?',
-      confirmMessage: 'Import {{count}} valid attendee(s) into this meeting?',
+      confirmMessage: 'Import {{count}} ready attendee(s) into this meeting?',
       confirmOk: 'Import',
       confirmIgnoreInvalidTitle: 'Ignore invalid rows?',
       confirmIgnoreInvalidMessage:
@@ -457,6 +465,18 @@ const en = {
       importAction: 'Import {{count}}',
       importSuccess: 'Imported {{count}} attendee(s).',
       importPartialFailed: '{{count}} row(s) failed to import.',
+      checkServer: 'Check Server',
+      checkServerTitle: 'Check server',
+      checkServerDescription:
+        'Correct rows only — Ready vs Already attending.',
+      checkServerSubtitle: 'Already attending {{duplicateCount}}',
+      checkServerHint:
+        'This checks employee duplication and data validity by comparing with server.',
+      checkServerAgain: 'Check again',
+      checkServerSummary:
+        'Ready {{readyCount}} · Already attending {{duplicateCount}}',
+      checkServerErrorsOnly: 'Show errors only',
+      backToImport: 'Back to import',
       checkFailed: 'Failed to validate import rows.',
       rowFailed: 'Failed to import this row.',
       focalNoDuplicateFile: 'Focal number is duplicated in this file.',
@@ -464,6 +484,7 @@ const en = {
       focalNoAlreadyAttending: 'This employee is already on the attendance list.',
       matchedName: 'Employee: {{name}}',
       columns: {
+        title: 'Title',
         name: 'Name',
         focalNo: 'Focal no',
         remark: 'Remark',
@@ -1053,7 +1074,9 @@ const en = {
       gender: 'Gender',
       townshipName: 'Township',
       position: 'Position',
-      signExists: 'Sign exists',
+      signExists: 'Signature',
+      signExistsYes: 'Yes',
+      signExistsNo: 'No',
       experience: 'Experience',
       user: 'User',
       hireDate: 'Hire date',
@@ -1079,9 +1102,10 @@ const en = {
       ribbon: 'Import',
       title: 'Import employees',
       description:
-        'Load a CSV, fix invalid rows in the table, then import valid rows.',
+        'Step 1: Correct vs Incorrect. Step 2: Check Server (New vs Existing).',
       pickFile: 'Pick CSV',
       downloadTemplate: 'Template',
+      templateDownloadFailed: 'Failed to download import template.',
       infoButton: 'CSV format help',
       infoTitle: 'Employee CSV import guide',
       infoIntro:
@@ -1091,15 +1115,31 @@ const en = {
       infoDateRule: 'If set, must be YYYY-MM-DD.',
       infoStepsTitle: 'Import steps',
       infoStep1: 'Pick a CSV (or download the template) to load rows into the table.',
-      infoStep2: 'Use Valid / Invalid filters, fix highlighted cells, then remove unwanted rows.',
-      infoStep3: 'Click Import to create only valid rows in the database.',
+      infoStep2:
+        'Use Correct / Incorrect filters, fix highlighted cells, then remove unwanted rows.',
+      infoStep3:
+        'Click Check Server to split correct rows into New vs Existing (by focal no.). Import when ready.',
       empty: 'Pick a CSV file to load employees for import.',
       emptyFilter: 'No rows in this filter.',
       emptyFile: 'CSV has no data rows.',
       parseFailed: 'Could not read the CSV file.',
       unknownColumns: 'CSV has no recognized columns (need displayName, focalNo, …).',
-      filterValid: 'Valid',
-      filterInvalid: 'Invalid',
+      filterValid: 'Correct',
+      filterInvalid: 'Incorrect',
+      filterNew: 'New',
+      filterExisting: 'Existing',
+      checkServer: 'Check Server',
+      checkServerTitle: 'Check server',
+      checkServerDescription:
+        'Correct rows only — New (focal no. not in DB) vs Existing (already in DB).',
+      checkServerAgain: 'Check again',
+      checkServerNoRows:
+        'No correct rows to check. Go back to import and fix Incorrect rows first.',
+      checkServerCorrectCount: '{{count}} correct row(s)',
+      checkServerSummary: 'New {{newCount}} · Existing {{existingCount}}',
+      checkServerErrorCount: '{{count}} Errors',
+      checkServerErrorsOnly: 'Show errors only',
+      backToImport: 'Back to import',
       status: 'Status',
       detailTitle: 'Row detail',
       editTitle: 'Edit row',
@@ -1143,6 +1183,12 @@ const en = {
       duplicateFocalItem: '{{focalNo}} is duplicated',
       emailInvalid: 'Enter a valid email address.',
       dateInvalid: 'Use date format YYYY-MM-DD.',
+      positionNotFound:
+        'Position "{{name}}" does not match any active position in the system. Choose a valid position.',
+      townshipNotFound:
+        'Township "{{name}}" does not match any active township in the system. Choose a valid township.',
+      titleNotFound:
+        'Title "{{name}}" does not match any active title in the system. Choose a valid title.',
     },
   },
   userRolePage: {

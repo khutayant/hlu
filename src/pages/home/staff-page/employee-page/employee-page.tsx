@@ -38,6 +38,7 @@ import {
   type EmployeeActor,
   type EmployeeGender,
 } from '../../../../handlers/employee.handler';
+import { useEmployeeSignatureEditor } from '../../../../components/employee-signature/employee-signature-editor-dialog';
 import { fetchAuthorizedFileUrl } from '../../../../handlers/file.handler';
 import { useDialog } from '../../../../providers/dialog.provider';
 import { useI18n } from '../../../../providers/i18n.provider';
@@ -197,6 +198,7 @@ function EmployeePage() {
   const { token } = theme.useToken();
   const { showToast } = useToast();
   const { confirmDialog, customDialog } = useDialog();
+  const { openView } = useEmployeeSignatureEditor();
   const navigate = useNavigate();
   const [items, setItems] = useState<Employee[]>([]);
   const [total, setTotal] = useState(0);
@@ -497,13 +499,25 @@ function EmployeePage() {
     {
       title: t('employeePage.columns.signExists'),
       key: 'hasSignature',
-      width: 110,
-      render: (_: unknown, row: Employee) =>
-        row.hasSignature ? (
-          <Tag color='blue'>{t('common.yes')}</Tag>
-        ) : (
-          <Tag>{t('common.no')}</Tag>
-        ),
+      width: 88,
+      render: (_: unknown, row: Employee) => (
+        <Tag
+          color={row.hasSignature ? 'blue' : undefined}
+          style={{ cursor: 'pointer' }}
+          onClick={(event) => {
+            event.stopPropagation();
+            void openView({
+              employeeId: row.id,
+              employee: row,
+              onSaved: () => setReloadKey((key) => key + 1),
+            });
+          }}
+        >
+          {row.hasSignature
+            ? t('employeePage.columns.signExistsYes')
+            : t('employeePage.columns.signExistsNo')}
+        </Tag>
+      ),
     },
     {
       title: t('employeePage.columns.experience'),

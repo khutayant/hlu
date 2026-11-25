@@ -85,6 +85,8 @@ export type EmployeeListResult = {
 export type CreateEmployeeInput = {
   employeeNo?: string | null;
   titleId?: string | null;
+  /** Import helper — resolved by exact name when `titleId` omitted. */
+  titleName?: string | null;
   displayName: string;
   focalNo: string;
   gender: EmployeeGender;
@@ -105,6 +107,7 @@ export type CreateEmployeeInput = {
 
 export type UpdateEmployeeInput = {
   titleId?: string | null;
+  titleName?: string | null;
   displayName?: string;
   focalNo?: string;
   gender?: EmployeeGender;

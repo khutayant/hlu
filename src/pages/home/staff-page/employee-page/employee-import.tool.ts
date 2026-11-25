@@ -1,3 +1,4 @@
+import ExcelJS from 'exceljs';
 import type {
   CreateEmployeeInput,
   EmployeeGender,
@@ -14,6 +15,7 @@ export const EMPLOYEE_GENDERS = ['MALE', 'FEMALE', 'OTHER'] as const;
 
 export const EMPLOYEE_IMPORT_COLUMNS = [
   'displayName',
+  'title',
   'focalNo',
   'gender',
   'townshipName',
@@ -35,6 +37,7 @@ export type EmployeeImportFieldErrors = Partial<
 export type EmployeeImportRow = {
   key: string;
   displayName: string;
+  title: string;
   focalNo: string;
   gender: string;
   townshipName: string;
@@ -56,6 +59,9 @@ const HEADER_ALIASES: Record<string, EmployeeImportColumn> = {
   displayname: 'displayName',
   name: 'displayName',
   display_name: 'displayName',
+  title: 'title',
+  title_name: 'title',
+  titlename: 'title',
   focalno: 'focalNo',
   focal_no: 'focalNo',
   focal: 'focalNo',
@@ -160,6 +166,7 @@ export function parseEmployeeImportCsv(text: string): EmployeeImportRow[] {
     return {
       key: `row-${index + 1}-${Date.now()}`,
       displayName: mapped.displayName ?? '',
+      title: mapped.title ?? '',
       focalNo: mapped.focalNo ?? '',
       gender: mapped.gender ?? '',
       townshipName: mapped.townshipName ?? '',
@@ -194,6 +201,7 @@ export function validateEmployeeImportRows(
   return rows.map((row) => {
     const errors: EmployeeImportFieldErrors = {};
     const displayName = row.displayName.trim();
+    const title = row.title.trim();
     const focalNo = normalizeFocalNo(row.focalNo);
     const genderRaw = row.gender.trim();
     const gender = parseEmployeeGender(genderRaw);
@@ -253,6 +261,7 @@ export function validateEmployeeImportRows(
     return {
       ...row,
       displayName,
+      title,
       focalNo,
       gender: gender ?? genderRaw.toUpperCase(),
       townshipName,
@@ -279,6 +288,7 @@ export function toCreateEmployeeInput(row: EmployeeImportRow): CreateEmployeeInp
   }
   return {
     displayName: row.displayName.trim(),
+    titleName: row.title.trim() || null,
     focalNo: normalizeFocalNo(row.focalNo),
     gender,
     townshipName: row.townshipName.trim() || null,
@@ -293,6 +303,139 @@ export function toCreateEmployeeInput(row: EmployeeImportRow): CreateEmployeeInp
 }
 
 export const EMPLOYEE_IMPORT_TEMPLATE_CSV = [
-  'displayName,focalNo,gender,townshipName,position,experience,email,phone,hireDate,endDate,remark',
-  'Example Name,A91,MALE,Yangon,Coordinator,3 years,name@example.com,0912345678,2024-01-15,,',
+  'displayName,title,focalNo,gender,townshipName,position,experience,email,phone,hireDate,endDate,remark',
+  'Example Name,U,A91,MALE,Yangon,Coordinator,3 years,name@example.com,0912345678,2024-01-15,,',
 ].join('\n');
+
+const TEMPLATE_LIST_SHEET = '_lists';
+/** Data rows (excluding header) that get dropdown validation. */
+const TEMPLATE_VALIDATED_ROWS = 500;
+
+function listRangeFormula(columnLetter: string, count: number) {
+  const end = Math.max(1, count);
+  return `${TEMPLATE_LIST_SHEET}!$${columnLetter}$1:$${columnLetter}$${end}`;
+}
+
+function applyListValidation(
+  cell: ExcelJS.Cell,
+  formula: string,
+  options?: { allowBlank?: boolean },
+) {
+  cell.dataValidation = {
+    type: 'list',
+    allowBlank: options?.allowBlank ?? true,
+    formulae: [formula],
+    showErrorMessage: true,
+    errorStyle: 'warning',
+    errorTitle: 'Invalid value',
+    error: 'Please select a value from the list.',
+    showDropDown: false,
+  };
+}
+
+export async function downloadEmployeeImportTemplate(options: {
+  titleNames: string[];
+  townshipNames: string[];
+  positionNames: string[];
+  filename?: string;
+}): Promise<void> {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Employees');
+  const lists = workbook.addWorksheet(TEMPLATE_LIST_SHEET);
+
+  const titleNames = options.titleNames
+    .map((name) => name.trim())
+    .filter(Boolean);
+  const townshipNames = options.townshipNames
+    .map((name) => name.trim())
+    .filter(Boolean);
+  const positionNames = options.positionNames
+    .map((name) => name.trim())
+    .filter(Boolean);
+
+  // A gender · B title · C township · D position
+  EMPLOYEE_GENDERS.forEach((gender, index) => {
+    lists.getCell(index + 1, 1).value = gender;
+  });
+  titleNames.forEach((name, index) => {
+    lists.getCell(index + 1, 2).value = name;
+  });
+  townshipNames.forEach((name, index) => {
+    lists.getCell(index + 1, 3).value = name;
+  });
+  positionNames.forEach((name, index) => {
+    lists.getCell(index + 1, 4).value = name;
+  });
+  lists.state = 'veryHidden';
+
+  const headers = [...EMPLOYEE_IMPORT_COLUMNS];
+  const headerRow = sheet.addRow(headers);
+  headerRow.eachCell((cell) => {
+    cell.font = { bold: true };
+  });
+
+  const sampleTitle = titleNames[0] ?? '';
+  const sampleTownship = townshipNames[0] ?? '';
+  const samplePosition = positionNames[0] ?? '';
+  sheet.addRow([
+    'Example Name',
+    sampleTitle,
+    'A91',
+    'MALE',
+    sampleTownship,
+    samplePosition,
+    '3 years',
+    'name@example.com',
+    '0912345678',
+    '2024-01-15',
+    '',
+    '',
+  ]);
+
+  sheet.columns = [
+    { width: 22 },
+    { width: 12 },
+    { width: 12 },
+    { width: 12 },
+    { width: 20 },
+    { width: 22 },
+    { width: 14 },
+    { width: 24 },
+    { width: 14 },
+    { width: 12 },
+    { width: 12 },
+    { width: 20 },
+  ];
+
+  const genderFormula = listRangeFormula('A', EMPLOYEE_GENDERS.length);
+  const titleFormula = listRangeFormula('B', titleNames.length);
+  const townshipFormula = listRangeFormula('C', townshipNames.length);
+  const positionFormula = listRangeFormula('D', positionNames.length);
+
+  for (let rowIndex = 2; rowIndex <= TEMPLATE_VALIDATED_ROWS + 1; rowIndex += 1) {
+    applyListValidation(sheet.getCell(rowIndex, 2), titleFormula, {
+      allowBlank: true,
+    });
+    applyListValidation(sheet.getCell(rowIndex, 4), genderFormula, {
+      allowBlank: false,
+    });
+    applyListValidation(sheet.getCell(rowIndex, 5), townshipFormula, {
+      allowBlank: true,
+    });
+    applyListValidation(sheet.getCell(rowIndex, 6), positionFormula, {
+      allowBlank: false,
+    });
+  }
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  const filename = options.filename ?? 'employee-import-template.xlsx';
+  anchor.download = filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}

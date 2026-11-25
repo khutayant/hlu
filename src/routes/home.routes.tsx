@@ -29,6 +29,12 @@ const EmployeeImportPage = lazy(
   () =>
     import('../pages/home/staff-page/employee-page/employee-import-page'),
 );
+const EmployeeImportCheckServerPage = lazy(
+  () =>
+    import(
+      '../pages/home/staff-page/employee-page/employee-import-check-server-page'
+    ),
+);
 const EmployeeTitlesPage = lazy(
   () =>
     import('../pages/home/staff-page/employee-page/employee-titles-page'),
@@ -120,6 +126,10 @@ export function HomeRoutes() {
           <Route
             path='/staff/employee/import'
             element={<EmployeeImportPage />}
+          />
+          <Route
+            path='/staff/employee/import/check-server'
+            element={<EmployeeImportCheckServerPage />}
           />
           <Route
             path='/staff/employee/:id'

@@ -1078,6 +1078,7 @@ export function useEmployeeSignatureEditor() {
         ),
         width: 920,
         height: '80vh',
+        actions: null,
         content: (
           <EmployeeSignaturesViewBody
             employeeId={employee.id}

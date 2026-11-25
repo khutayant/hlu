@@ -43,6 +43,10 @@ const ROUTE_LABELS: { path: string; labelKey: string }[] = [
     labelKey: 'meetingAttendancePanel.import.title',
   },
   {
+    path: '/meeting/:id/attendance-import-check-server',
+    labelKey: 'meetingAttendancePanel.import.checkServerTitle',
+  },
+  {
     path: '/meeting/:id/allowance',
     labelKey: 'meetingDetailPage.menu.allowance',
   },

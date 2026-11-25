@@ -239,7 +239,7 @@ const mm = {
       unknownCategory: 'Unknown',
       empty: 'တက်ရောက်သူ မရှိသေးပါ။',
       loadFailed: 'အစီရင်ခံစာ အနှစ်ချုပ် တင်မရပါ။',
-      downloadDocx: 'အနှစ်ချုပ် အစီရင်ခံစာ ဒေါင်းလုဒ်',
+      downloadDocx: 'အနှစ်ချုပ် ဒေါင်းလုဒ်',
       downloadDocxConfirmTitle: 'အနှစ်ချုပ် အစီရင်ခံစာ ဒေါင်းလုဒ်မလား?',
       downloadDocxConfirmMessage:
         'တက်ရောက်သူ {{count}} ဦးအတွက် Word အနှစ်ချုပ် အစီရင်ခံစာ ဒေါင်းလုဒ်မလား?',
@@ -422,9 +422,13 @@ const mm = {
       infoButton: 'တင်သွင်းပုံစံ အကူအညီ',
       infoTitle: 'တက်ရောက်သူ တင်သွင်းလမ်းညွှန်',
       infoIntro:
-        'Header ပါသော Excel သို့မဟုတ် CSV ပြင်ဆင်ပါ။ အမည်သည် စစ်ဆေးရန်သာဖြစ်ပြီး DB တွင် မသိမ်းပါ။ နယ်မြေခံအမှတ်သည် ရှိပြီးသား ဝန်ထမ်းနှင့် ကိုက်ညီရမည်။',
+        'အဆင့် ၁: မှန်ကန် / မှားယွင်း (လိုအပ်သော ကွက်လပ်၊ ဖိုင်ထပ်၊ ဂုဏ်ပုဒ်)။ အဆင့် ၂: ဆာဗာ စစ်ဆေးရန် — ဤအစည်းအဝေးတွင် ရှိပြီးသား တက်ရောက်သူ။',
       infoMandatoryTitle: 'မဖြစ်မနေ ကော်လံများ',
       infoOptionalTitle: 'ရွေးချယ်နိုင်သော ကော်လံများ',
+      titleHint:
+        'စီမံခန့်ခွဲသူ စစ်ဆေးရန် ရွေးချယ်နိုင်သည် — ဂုဏ်ပုဒ်စာရင်းမှ ရွေးပါ။ ဒေတာဘေ့စ်တွင် မသိမ်းပါ။',
+      titleNotFound:
+        'ဂုဏ်ပုဒ် "{{name}}" သည် စနစ်ရှိ အသက်ဝင် ဂုဏ်ပုဒ်နှင့် မကိုက်ညီပါ။ မှန်ကန်သော ဂုဏ်ပုဒ်ကို ရွေးပါ။',
       nameHint:
         'စီမံခန့်ခွဲသူ စစ်ဆေးရန်သာ လိုအပ်သည် — ဒေတာဘေ့စ်တွင် မသိမ်းပါ။',
       nameRequired: 'အမည် လိုအပ်သည်',
@@ -437,6 +441,10 @@ const mm = {
       templateFailed: 'နမူနာ ဖိုင် ဒေါင်းလုဒ် မရပါ။',
       filterValid: 'မှန်ကန်',
       filterInvalid: 'မှားယွင်း',
+      correctIncorrectHint:
+        'ဤအဆင့်သည် ဒေတာ ပြည့်စုံမှုနှင့် မှန်ကန်မှုကို စစ်ဆေးသည်။',
+      filterReady: 'တင်သွင်းနိုင်',
+      filterDuplicate: 'ရှိပြီးသား',
       status: 'အခြေအနေ',
       editTitle: 'အတန်း ပြင်ရန်',
       actionsColumn: 'လုပ်ဆောင်ချက်',
@@ -450,10 +458,11 @@ const mm = {
       clearSelection: 'ရွေးချယ်မှု ရှင်းရန်',
       rowCount: 'အတန်း {{count}} ခု',
       filteredTotal: 'အတန်း {{count}} ခု',
-      noValidRows: 'တင်သွင်းရန် မှန်ကန်သော အတန်း မရှိပါ။',
+      noValidRows:
+        'စစ်ဆေးရန် မှန်ကန်သော အတန်း မရှိပါ။ မှားယွင်းသော အတန်းများကို အရင်ပြင်ပါ။',
       confirmTitle: 'တက်ရောက်သူစာရင်း တင်သွင်းမလား?',
       confirmMessage:
-        'မှန်ကန်သော တက်ရောက်သူ {{count}} ဦးကို ဤအစည်းအဝေးသို့ တင်သွင်းမလား?',
+        'တင်သွင်းနိုင်သော တက်ရောက်သူ {{count}} ဦးကို ဤအစည်းအဝေးသို့ တင်သွင်းမလား?',
       confirmOk: 'တင်သွင်းရန်',
       confirmIgnoreInvalidTitle: 'မှားယွင်းသော အတန်းများ လျစ်လျူရှုမလား?',
       confirmIgnoreInvalidMessage:
@@ -462,15 +471,27 @@ const mm = {
       importAction: 'တင်သွင်းရန် {{count}}',
       importSuccess: 'တက်ရောက်သူ {{count}} ဦး တင်သွင်းပြီး။',
       importPartialFailed: 'အတန်း {{count}} ခု တင်သွင်းမရပါ။',
+      checkServer: 'ဆာဗာ စစ်ဆေးရန်',
+      checkServerTitle: 'ဆာဗာ စစ်ဆေးရန်',
+      checkServerDescription: 'မှန်ကန်သော အတန်းများသာ — တင်သွင်းနိုင် / ရှိပြီး။',
+      checkServerSubtitle: 'ရှိပြီး {{duplicateCount}}',
+      checkServerHint:
+        'ဤအဆင့်သည် ဆာဗာနှင့် နှိုင်းယှဉ်၍ ဝန်ထမ်း ထပ်နေမှုနှင့် ဒေတာ စစ်မှန်မှု (တရားဝင်မှု) ကို စစ်ဆေးသည်။',
+      checkServerAgain: 'ထပ်မံ စစ်ဆေးရန်',
+      checkServerSummary:
+        'တင်သွင်းနိုင် {{readyCount}} · ရှိပြီး {{duplicateCount}}',
+      checkServerErrorsOnly: 'အမှားများသာ ပြရန်',
+      backToImport: 'တင်သွင်းစာမျက်နှာသို့ ပြန်ရန်',
       checkFailed: 'တင်သွင်းအတန်းများ စစ်ဆေးမရပါ။',
       rowFailed: 'ဤအတန်း တင်သွင်းမရပါ။',
       focalNoDuplicateFile: 'ဤဖိုင်တွင် နယ်မြေခံအမှတ် ထပ်နေသည်။',
       focalNoMissingEmployee:
-        'ဤ နယ်မြေခံအမှတ်အတွက် အသက်ဝင် ဝန်ထမ်း မတွေ့ပါ။',
+        'ဤ နယ်မြေခံအမှတ်အတွက် တာဝန်းထမ်းဆောင်ဆဲ ဝန်ထမ်း မတွေ့ပါ။',
       focalNoAlreadyAttending:
         'ဤဝန်ထမ်းသည် တက်ရောက်သူစာရင်းတွင် ရှိပြီးသားဖြစ်သည်။',
       matchedName: 'ဝန်ထမ်း: {{name}}',
       columns: {
+        title: 'ဂုဏ်ပုဒ်',
         name: 'အမည်',
         focalNo: 'နယ်မြေခံအမှတ်',
         remark: 'မှတ်ချက်',
@@ -1064,7 +1085,9 @@ const mm = {
       gender: 'ကျား/မ',
       townshipName: 'မြို့နယ်',
       position: 'ရာထူး',
-      signExists: 'လက်မှတ် ရှိ/မရှိ',
+      signExists: 'လက်မှတ်',
+      signExistsYes: 'ရှိ',
+      signExistsNo: 'မရှိ',
       experience: 'အတွေ့အကြုံ',
       user: 'အသုံးပြုသူ',
       hireDate: 'ခန့်အပ်သည့်နေ့',
@@ -1090,9 +1113,10 @@ const mm = {
       ribbon: 'တင်သွင်းရန်',
       title: 'ဝန်ထမ်း တင်သွင်းရန်',
       description:
-        'CSV ဖိုင်တင်ပြီး ဇယားတွင် ပြင်ဆင်ကာ မှန်ကန်သော အတန်းများကို တင်သွင်းပါ။',
+        'အဆင့် ၁: မှန်ကန် / မမှန်ကန်။ အဆင့် ၂: Check Server (အသစ် / ရှိပြီးသား)။',
       pickFile: 'CSV ရွေးရန်',
       downloadTemplate: 'နမူနာ',
+      templateDownloadFailed: 'တင်သွင်း နမူနာ ဒေါင်းလုပ် မရပါ။',
       infoButton: 'CSV ပုံစံ အကူအညီ',
       infoTitle: 'ဝန်ထမ်း CSV တင်သွင်းရန် လမ်းညွှန်',
       infoIntro:
@@ -1102,8 +1126,10 @@ const mm = {
       infoDateRule: 'ထည့်ပါက YYYY-MM-DD ပုံစံ ဖြစ်ရမည်။',
       infoStepsTitle: 'တင်သွင်းရန် အဆင့်များ',
       infoStep1: 'CSV ရွေးပါ (သို့မဟုတ် နမူနာ ဒေါင်းလုပ်) — အတန်းများ ဇယားသို့ တင်မည်။',
-      infoStep2: 'မှန်ကန် / မမှန်ကန် စစ်ထုတ်ပြီး အမှား ဆဲလ်များ ပြင်ပါ၊ မလိုသော အတန်း ဖယ်ပါ။',
-      infoStep3: 'တင်သွင်းရန် နှိပ်ပြီး မှန်ကန်သော အတန်းများကိုသာ DB ထဲ ထည့်မည်။',
+      infoStep2:
+        'မှန်ကန် / မမှန်ကန် စစ်ထုတ်ပြီး အမှား ဆဲလ်များ ပြင်ပါ၊ မလိုသော အတန်း ဖယ်ပါ။',
+      infoStep3:
+        'Check Server နှိပ်ပြီး မှန်ကန်သော အတန်းများကို New / Existing ခွဲပါ။ အဆင်သင့်ဖြစ်မှ တင်သွင်းပါ။',
       empty: 'တင်သွင်းရန် CSV ဖိုင် ရွေးပါ။',
       emptyFilter: 'ဤစစ်ထုတ်မှုတွင် အတန်း မရှိပါ။',
       emptyFile: 'CSV တွင် ဒေတာ အတန်း မရှိပါ။',
@@ -1112,6 +1138,20 @@ const mm = {
         'CSV တွင် သိရှိသော ကော်လံ မရှိပါ (displayName, focalNo စသည် လိုအပ်သည်)။',
       filterValid: 'မှန်ကန်',
       filterInvalid: 'မမှန်ကန်',
+      filterNew: 'အသစ်',
+      filterExisting: 'ရှိပြီးသား',
+      checkServer: 'Check Server',
+      checkServerTitle: 'ဆာဗာ စစ်ဆေးရန်',
+      checkServerDescription:
+        'မှန်ကန်သော အတန်းများသာ — အသစ် (DB မရှိ) နှင့် ရှိပြီးသား (focal no. DB ရှိပြီး)။',
+      checkServerAgain: 'ထပ်မံ စစ်ဆေးရန်',
+      checkServerNoRows:
+        'စစ်ဆေးရန် မှန်ကန်သော အတန်း မရှိပါ။ Import သို့ ပြန်ပြီး မမှန်ကန်များကို ပြင်ပါ။',
+      checkServerCorrectCount: 'အမှန် {{count}} ခု',
+      checkServerSummary: 'အသစ် {{newCount}} · ရှိပြီးသား {{existingCount}}',
+      checkServerErrorCount: 'အမှား {{count}} ခု',
+      checkServerErrorsOnly: 'အမှားများသာ ပြရန်',
+      backToImport: 'Import သို့ ပြန်ရန်',
       status: 'အခြေအနေ',
       detailTitle: 'အတန်း အသေးစိတ်',
       editTitle: 'အတန်း ပြင်ဆင်ရန်',
@@ -1154,6 +1194,12 @@ const mm = {
       duplicateFocalItem: '{{focalNo}} is duplicated',
       emailInvalid: 'မှန်ကန်သော အီးမေးလ် ထည့်ပါ။',
       dateInvalid: 'ရက်စွဲကို YYYY-MM-DD ပုံစံ သုံးပါ။',
+      positionNotFound:
+        'ရာထူး "{{name}}" သည် စနစ်ရှိ ရာထူးများနှင့် မကိုက်ညီပါ။ မှန်ကန်သော ရာထူးကို ရွေးပါ။',
+      townshipNotFound:
+        'မြို့နယ် "{{name}}" သည် စနစ်ရှိ မြို့နယ်များနှင့် မကိုက်ညီပါ။ မှန်ကန်သော မြို့နယ်ကို ရွေးပါ။',
+      titleNotFound:
+        'ဂုဏ်ပုဒ် "{{name}}" သည် စနစ်ရှိ ဂုဏ်ပုဒ်များနှင့် မကိုက်ညီပါ။ မှန်ကန်သော ဂုဏ်ပုဒ်ကို ရွေးပါ။',
     },
   },
   userRolePage: {

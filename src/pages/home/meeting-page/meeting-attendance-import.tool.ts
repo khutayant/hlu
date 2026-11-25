@@ -7,6 +7,7 @@ export const FOCAL_NO_PATTERN = /^[A-Z]+[0-9]+$/;
 export const FOCAL_NO_MAX_LENGTH = 9;
 
 export const ATTENDANCE_IMPORT_COLUMNS = [
+  'title',
   'name',
   'focalNo',
   'remark',
@@ -20,6 +21,8 @@ export type AttendanceImportFieldErrors = Partial<
 
 export type AttendanceImportRow = {
   key: string;
+  /** Display-only verification title — not stored. */
+  title: string;
   /** Display-only verification name — not stored. */
   name: string;
   focalNo: string;
@@ -41,6 +44,9 @@ export type AttendanceImportMessages = {
 };
 
 const HEADER_ALIASES: Record<string, AttendanceImportColumn> = {
+  title: 'title',
+  title_name: 'title',
+  titlename: 'title',
   name: 'name',
   displayname: 'name',
   display_name: 'name',
@@ -92,6 +98,7 @@ function mapRawRows(
 
     return {
       key: `row-${index + 1}-${Date.now()}`,
+      title: mapped.title ?? '',
       name: mapped.name ?? '',
       focalNo: mapped.focalNo ?? '',
       remark: mapped.remark ?? '',
@@ -176,6 +183,7 @@ export function validateAttendanceImportRows(
 
   return rows.map((row) => {
     const errors: AttendanceImportFieldErrors = {};
+    const title = row.title.trim();
     const name = row.name.trim();
     const focalNo = normalizeFocalNo(row.focalNo);
     const remark = row.remark.trim();
@@ -201,6 +209,7 @@ export function validateAttendanceImportRows(
 
     return {
       ...row,
+      title,
       name,
       focalNo,
       remark,
@@ -214,17 +223,63 @@ export function isAttendanceImportRowValid(row: AttendanceImportRow) {
   return Object.keys(row.errors).length === 0 && !row.importError;
 }
 
+const TEMPLATE_LIST_SHEET = '_lists';
+const TEMPLATE_VALIDATED_ROWS = 500;
+
+function listRangeFormula(column: string, count: number) {
+  if (count <= 0) {
+    return undefined;
+  }
+  return `=${TEMPLATE_LIST_SHEET}!$${column}$1:$${column}$${count}`;
+}
+
+function applyListValidation(
+  cell: ExcelJS.Cell,
+  formulae: string | undefined,
+  options?: { allowBlank?: boolean },
+) {
+  if (!formulae) {
+    return;
+  }
+  cell.dataValidation = {
+    type: 'list',
+    allowBlank: options?.allowBlank ?? true,
+    formulae: [formulae],
+    showErrorMessage: true,
+    errorStyle: 'warning',
+    errorTitle: 'Invalid value',
+    error: 'Please select a value from the list.',
+    showDropDown: false,
+  };
+}
+
 export async function downloadAttendanceImportTemplate(labels: {
+  title: string;
   name: string;
   focalNo: string;
   remark: string;
   sheetName: string;
   filename: string;
+  titleNames?: string[];
 }) {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet(labels.sheetName);
+  const lists = workbook.addWorksheet(TEMPLATE_LIST_SHEET);
 
-  const headerRow = sheet.addRow([labels.name, labels.focalNo, labels.remark]);
+  const titleNames = (labels.titleNames ?? [])
+    .map((name) => name.trim())
+    .filter(Boolean);
+  titleNames.forEach((name, index) => {
+    lists.getCell(index + 1, 1).value = name;
+  });
+  lists.state = 'veryHidden';
+
+  const headerRow = sheet.addRow([
+    labels.title,
+    labels.name,
+    labels.focalNo,
+    labels.remark,
+  ]);
   headerRow.eachCell((cell) => {
     cell.font = { bold: true };
     cell.fill = {
@@ -235,8 +290,16 @@ export async function downloadAttendanceImportTemplate(labels: {
     cell.alignment = { vertical: 'middle', horizontal: 'left' };
   });
 
-  sheet.addRow(['Example Name', 'A91', '']);
-  sheet.columns = [{ width: 28 }, { width: 14 }, { width: 32 }];
+  const sampleTitle = titleNames[0] ?? '';
+  sheet.addRow([sampleTitle, 'Example Name', 'A91', '']);
+  sheet.columns = [{ width: 12 }, { width: 28 }, { width: 14 }, { width: 32 }];
+
+  const titleFormula = listRangeFormula('A', titleNames.length);
+  for (let rowIndex = 2; rowIndex <= TEMPLATE_VALIDATED_ROWS + 1; rowIndex += 1) {
+    applyListValidation(sheet.getCell(rowIndex, 1), titleFormula, {
+      allowBlank: true,
+    });
+  }
 
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
