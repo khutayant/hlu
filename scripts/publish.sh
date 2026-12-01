@@ -8,7 +8,8 @@ if [[ "$BUMP" != "patch" && "$BUMP" != "minor" && "$BUMP" != "major" ]]; then
 fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SERVER_UI="$(cd "$ROOT/../hlu-server" && pwd)/ui"
+APP_NAME="hlu"
+SERVER_UI="$(cd "$ROOT/../hlu-server" && pwd)/ui/${APP_NAME}"
 DIST="$ROOT/dist"
 
 cd "$ROOT"
