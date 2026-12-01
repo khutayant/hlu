@@ -87,6 +87,9 @@ export const AppEnv: AppEnvDto = {
   ALLOW_HEADERS: splitList(process.env.ALLOW_HEADERS),
 
   SYSTEM_ADMIN_USERNAME: (process.env.SYSTEM_ADMIN_USERNAME ?? '').trim(),
+
+  /** Local system user id (non-WSO2) — source of truth for audit `createdBy`. */
+  ZERO_UUID: '00000000-0000-0000-0000-000000000000',
 };
 
 validateEnv(AppEnv);

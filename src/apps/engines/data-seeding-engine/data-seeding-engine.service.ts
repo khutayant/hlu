@@ -1,7 +1,13 @@
+import {
+  SYSTEM_USER_IDP_SUBJECT,
+  SYSTEM_USER_USERNAME,
+} from '@app/entity/constants/system-user.constant';
+import { UserRoleEnum } from '@app/entity/enums/user-role.enum';
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { join } from 'path';
 import { DataSource, type EntityManager, type EntityMetadata } from 'typeorm';
 import { v7 as uuidv7 } from 'uuid';
+import { AppEnv } from '../../../resources/env/app.env';
 import {
   loadSeedDocuments,
   toEntityKey,
@@ -33,7 +39,55 @@ export class DataSeedingEngineService implements OnApplicationBootstrap {
   constructor(private readonly dataSource: DataSource) {}
 
   async onApplicationBootstrap(): Promise<void> {
+    await this.ensureSystemUser();
     await this.seed();
+  }
+
+  /**
+   * Local (non-WSO2) system user used as default `createdBy` for seeds and
+   * unattended writes. Idempotent upsert by fixed id.
+   */
+  async ensureSystemUser(): Promise<void> {
+    await this.dataSource.query(
+      `
+      INSERT INTO "user_master" (
+        "id",
+        "idpSubject",
+        "username",
+        "email",
+        "emailVerified",
+        "firstName",
+        "lastName",
+        "role",
+        "lastLoginAt",
+        "createdDate",
+        "createdBy",
+        "updatedDate",
+        "updatedBy",
+        "active"
+      ) VALUES (
+        $1, $2, $3, NULL, false, 'System', NULL, $4, NULL,
+        now(), $1, now(), $1, true
+      )
+      ON CONFLICT ("id") DO UPDATE SET
+        "idpSubject" = EXCLUDED."idpSubject",
+        "username" = EXCLUDED."username",
+        "firstName" = EXCLUDED."firstName",
+        "role" = EXCLUDED."role",
+        "active" = true,
+        "updatedDate" = now(),
+        "updatedBy" = EXCLUDED."updatedBy"
+      `,
+      [
+        AppEnv.ZERO_UUID,
+        SYSTEM_USER_IDP_SUBJECT,
+        SYSTEM_USER_USERNAME,
+        UserRoleEnum.STAFF,
+      ],
+    );
+    this.logger.log(
+      `System user ready: id=${AppEnv.ZERO_UUID} username=${SYSTEM_USER_USERNAME}`,
+    );
   }
 
   async seed(): Promise<void> {
@@ -253,6 +307,15 @@ export class DataSeedingEngineService implements OnApplicationBootstrap {
       values.set('id', uuidv7());
     } else if (typeof id !== 'string') {
       throw new Error('id must be a string');
+    }
+
+    if (
+      meta.columns.some((column) => column.databaseName === 'createdBy') &&
+      (values.get('createdBy') === undefined ||
+        values.get('createdBy') === null ||
+        values.get('createdBy') === '')
+    ) {
+      values.set('createdBy', AppEnv.ZERO_UUID);
     }
 
     return values;

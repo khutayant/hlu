@@ -12,6 +12,7 @@ import type { AuthUser } from '../../../interfaces/auth-user.interface';
 import type { CreateCategoryDto } from './dto/create-category.dto';
 import type { SetCategoryActiveDto } from './dto/set-category-active.dto';
 import type { UpdateCategoryDto } from './dto/update-category.dto';
+import { auditUserId } from '../../../tools/audit-user-id.tool';
 
 type PublicActor = {
   id: string;
@@ -84,7 +85,7 @@ export class CategoryService {
       description: dto.description ?? null,
       isPosting: dto.isPosting ?? false,
       parentCategory: parent,
-      createdBy: actor?.id,
+      createdBy: auditUserId(actor?.id),
       updatedBy: actor?.id,
     });
     const saved = await this.categoryRepository.save(category);

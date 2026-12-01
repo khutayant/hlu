@@ -13,6 +13,7 @@ import { GenCodeService } from '../../../services/global/gen-code/gen-code.servi
 import type { CreateProjectDto } from './dto/create-project.dto';
 import type { SetProjectActiveDto } from './dto/set-project-active.dto';
 import type { UpdateProjectDto } from './dto/update-project.dto';
+import { auditUserId } from '../../../tools/audit-user-id.tool';
 
 type PublicActor = {
   id: string;
@@ -83,7 +84,7 @@ export class ProjectService {
       name: dto.name,
       projectNo,
       description: dto.description ?? null,
-      createdBy: actor?.id,
+      createdBy: auditUserId(actor?.id),
       updatedBy: actor?.id,
     });
     const saved = await this.projectRepository.save(project);

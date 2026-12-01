@@ -16,6 +16,7 @@ import { GenCodeService } from '../../../services/global/gen-code/gen-code.servi
 import type { CreateImmunizationSessionDto } from './dto/create-immunization-session.dto';
 import type { SetImmunizationSessionActiveDto } from './dto/set-immunization-session-active.dto';
 import type { UpdateImmunizationSessionDto } from './dto/update-immunization-session.dto';
+import { auditUserId } from '../../../tools/audit-user-id.tool';
 
 type PublicActor = {
   id: string;
@@ -120,7 +121,7 @@ export class ImmunizationSessionService {
       project,
       township,
       description: dto.description ?? null,
-      createdBy: actor?.id,
+      createdBy: auditUserId(actor?.id),
       updatedBy: actor?.id,
     });
     const saved = await this.sessionRepository.save(session);

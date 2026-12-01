@@ -11,6 +11,7 @@ import type { AuthUser } from '../../../interfaces/auth-user.interface';
 import type { CreateCountryDto } from './dto/create-country.dto';
 import type { SetCountryActiveDto } from './dto/set-country-active.dto';
 import type { UpdateCountryDto } from './dto/update-country.dto';
+import { auditUserId } from '../../../tools/audit-user-id.tool';
 
 type PublicActor = {
   id: string;
@@ -82,7 +83,7 @@ export class CountryService {
       name: dto.name,
       code: dto.code,
       description: dto.description ?? null,
-      createdBy: actor?.id,
+      createdBy: auditUserId(actor?.id),
       updatedBy: actor?.id,
     });
     const saved = await this.countryRepository.save(country);

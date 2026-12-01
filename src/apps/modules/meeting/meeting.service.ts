@@ -15,6 +15,7 @@ import { GenCodeService } from '../../../services/global/gen-code/gen-code.servi
 import type { CreateMeetingDto } from './dto/create-meeting.dto';
 import type { SetMeetingActiveDto } from './dto/set-meeting-active.dto';
 import type { UpdateMeetingDto } from './dto/update-meeting.dto';
+import { auditUserId } from '../../../tools/audit-user-id.tool';
 
 type PublicActor = {
   id: string;
@@ -111,7 +112,7 @@ export class MeetingService {
       place: dto.place ?? null,
       project,
       description: dto.description ?? null,
-      createdBy: actor?.id,
+      createdBy: auditUserId(actor?.id),
       updatedBy: actor?.id,
     });
     const saved = await this.meetingRepository.save(meeting);

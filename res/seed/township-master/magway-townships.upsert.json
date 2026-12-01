@@ -24,6 +24,12 @@
     "country": "MM"
   },
   {
+    "code": "SALIN",
+    "name": "Salin",
+    "focalPrefix": "SL",
+    "country": "MM"
+  },
+  {
     "code": "SAW",
     "name": "Saw",
     "focalPrefix": "S",

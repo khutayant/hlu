@@ -12,6 +12,7 @@ import type { AuthUser } from '../../../interfaces/auth-user.interface';
 import type { CreatePositionDto } from './dto/create-position.dto';
 import type { SetPositionActiveDto } from './dto/set-position-active.dto';
 import type { UpdatePositionDto } from './dto/update-position.dto';
+import { auditUserId } from '../../../tools/audit-user-id.tool';
 
 type PublicActor = {
   id: string;
@@ -86,7 +87,7 @@ export class PositionService {
       code: dto.code,
       description: dto.description ?? null,
       category,
-      createdBy: actor?.id,
+      createdBy: auditUserId(actor?.id),
       updatedBy: actor?.id,
     });
     const saved = await this.positionRepository.save(position);

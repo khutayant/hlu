@@ -9,6 +9,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'crypto';
 import { createRemoteJWKSet, jwtVerify, SignJWT } from 'jose';
 import type { Repository } from 'typeorm';
+import { SYSTEM_USER_IDP_SUBJECT } from '@app/entity/constants/system-user.constant';
 import { UserMaster } from '@app/entity/entities/master/user-master.entity';
 import { UserRoleEnum } from '@app/entity/enums/user-role.enum';
 import { UserRoleMaster } from '@app/entity/entities/master/user-role-master.entity';
@@ -861,6 +862,9 @@ export class AuthService implements OnModuleInit {
     }
 
     const idpSubject = payload.sub;
+    if (idpSubject === SYSTEM_USER_IDP_SUBJECT) {
+      throw new UnauthorizedException('System user cannot sign in');
+    }
     const username = this.resolveUsernameClaim(payload);
     const { firstName, lastName } = this.resolveNames(payload);
 

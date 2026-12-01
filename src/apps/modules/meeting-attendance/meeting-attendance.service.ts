@@ -16,6 +16,7 @@ import type {
   ImportMeetingAttendanceDto,
   ResolveMeetingAttendanceImportDto,
 } from './dto/import-meeting-attendance.dto';
+import { auditUserId } from '../../../tools/audit-user-id.tool';
 
 type PublicActor = {
   id: string;
@@ -95,7 +96,7 @@ export class MeetingAttendanceService {
       meeting,
       employee,
       remark: dto.remark ?? null,
-      createdBy: actor?.id,
+      createdBy: auditUserId(actor?.id),
       updatedBy: actor?.id,
     });
     const saved = await this.attendanceRepository.save(attendance);
@@ -122,7 +123,7 @@ export class MeetingAttendanceService {
           meeting,
           employee,
           remark: row.remark ?? null,
-          createdBy: actor?.id,
+          createdBy: auditUserId(actor?.id),
           updatedBy: actor?.id,
         });
         const saved = await this.attendanceRepository.save(attendance);

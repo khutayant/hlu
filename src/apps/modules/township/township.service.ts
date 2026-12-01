@@ -12,6 +12,7 @@ import type { AuthUser } from '../../../interfaces/auth-user.interface';
 import type { CreateTownshipDto } from './dto/create-township.dto';
 import type { SetTownshipActiveDto } from './dto/set-township-active.dto';
 import { UpdateTownshipDto } from './dto/update-township.dto';
+import { auditUserId } from '../../../tools/audit-user-id.tool';
 
 type PublicActor = {
   id: string;
@@ -106,7 +107,7 @@ export class TownshipService {
       country,
       focalPrefix: dto.focalPrefix,
       description: dto.description ?? null,
-      createdBy: actor?.id,
+      createdBy: auditUserId(actor?.id),
       updatedBy: actor?.id,
     });
     const saved = await this.townshipRepository.save(township);

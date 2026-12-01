@@ -11,6 +11,7 @@ import type { AuthUser } from '../../../interfaces/auth-user.interface';
 import type { CreateMeetingAllowanceDto } from './dto/create-meeting-allowance.dto';
 import type { SetMeetingAllowanceActiveDto } from './dto/set-meeting-allowance-active.dto';
 import type { UpdateMeetingAllowanceDto } from './dto/update-meeting-allowance.dto';
+import { auditUserId } from '../../../tools/audit-user-id.tool';
 
 type PublicActor = {
   id: string;
@@ -90,7 +91,7 @@ export class MeetingAllowanceService {
       totalAmount: this.multiplyNumeric(unitPrice, quantity),
       showTotalOnly: dto.showTotalOnly ?? false,
       excludeHeadOffice: dto.excludeHeadOffice ?? false,
-      createdBy: actor?.id,
+      createdBy: auditUserId(actor?.id),
       updatedBy: actor?.id,
     });
     const saved = await this.allowanceRepository.save(allowance);

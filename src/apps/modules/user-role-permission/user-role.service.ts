@@ -24,6 +24,7 @@ import type { AddUserRoleUserDto } from './dto/add-user-role-user.dto';
 import type { CreateUserRoleDto } from './dto/create-user-role.dto';
 import type { SetUserRolePermissionsDto } from './dto/set-user-role-permissions.dto';
 import type { UpdateUserRoleDto } from './dto/update-user-role.dto';
+import { auditUserId } from '../../../tools/audit-user-id.tool';
 
 const ACTIVE_DELETED_TOKEN = 'NA';
 const ROLE_CODE_PATTERN = /^[A-Z0-9_]+$/;
@@ -111,7 +112,7 @@ export class UserRoleService {
       description: dto.description ?? null,
       deletedToken: ACTIVE_DELETED_TOKEN,
       active: true,
-      createdBy: userId ?? null,
+      createdBy: auditUserId(userId),
       updatedBy: userId ?? null,
     });
 
@@ -211,7 +212,7 @@ export class UserRoleService {
           userRole: role,
           permission: { id: permissionId } as PermissionMaster,
           active: true,
-          createdBy: userId ?? null,
+          createdBy: auditUserId(userId),
           updatedBy: userId ?? null,
         }),
       );
@@ -388,7 +389,7 @@ export class UserRoleService {
           userRole: role,
           permission,
           active: true,
-          createdBy: actorId ?? null,
+          createdBy: auditUserId(actorId),
           updatedBy: actorId ?? null,
         }),
       );
@@ -649,7 +650,7 @@ export class UserRoleService {
           userRole: role,
           module,
           active: true,
-          createdBy: actorId ?? null,
+          createdBy: auditUserId(actorId),
           updatedBy: actorId ?? null,
         }),
       );
@@ -825,7 +826,7 @@ export class UserRoleService {
           userRole: role,
           deletedToken: ACTIVE_DELETED_TOKEN,
           active: true,
-          createdBy: actorId ?? null,
+          createdBy: auditUserId(actorId),
           updatedBy: actorId ?? null,
         }),
       );

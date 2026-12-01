@@ -19,6 +19,7 @@ import { FileService } from '../file/file.service';
 import type { CreateEmployeeSignatureDto } from './dto/create-employee-signature.dto';
 import type { SetEmployeeSignatureActiveDto } from './dto/set-employee-signature-active.dto';
 import type { UpdateEmployeeSignatureDto } from './dto/update-employee-signature.dto';
+import { auditUserId } from '../../../tools/audit-user-id.tool';
 
 const ALLOWED_IMAGE_MIME = new Set([
   'image/png',
@@ -161,7 +162,7 @@ export class EmployeeSignatureService {
       signaturePosition: dto.signaturePosition,
       description: dto.description ?? null,
       signatureStyles: dto.signatureStyles ?? null,
-      createdBy: actor?.id,
+      createdBy: auditUserId(actor?.id),
       updatedBy: actor?.id,
     });
     const saved = await this.signatureRepository.save(signature);

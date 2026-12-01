@@ -44,4 +44,7 @@ export type AppEnvDto = {
 
   /** IdP username that is assigned the ADMIN user role on login. */
   SYSTEM_ADMIN_USERNAME: string;
+
+  /** Local system user id — source of truth for audit `createdBy` when no actor. */
+  ZERO_UUID: string;
 };

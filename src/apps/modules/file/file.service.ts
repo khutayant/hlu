@@ -33,6 +33,7 @@ import {
   isFileCategoryCode,
 } from './data/file-category.data';
 import type { UploadFileDto } from './dto/upload-file.dto';
+import { auditUserId } from '../../../tools/audit-user-id.tool';
 
 type ExtractedZipEntry = {
   name: string;
@@ -385,7 +386,7 @@ export class FileService {
         checksum,
         folder,
         description: options.description ?? null,
-        createdBy: options.userId ?? null,
+        createdBy: auditUserId(options.userId),
         updatedBy: options.userId ?? null,
         active: true,
       });

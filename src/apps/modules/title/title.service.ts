@@ -11,6 +11,7 @@ import type { AuthUser } from '../../../interfaces/auth-user.interface';
 import type { CreateTitleDto } from './dto/create-title.dto';
 import type { SetTitleActiveDto } from './dto/set-title-active.dto';
 import type { UpdateTitleDto } from './dto/update-title.dto';
+import { auditUserId } from '../../../tools/audit-user-id.tool';
 
 type PublicActor = {
   id: string;
@@ -78,7 +79,7 @@ export class TitleService {
       name: dto.name,
       code: dto.code,
       description: dto.description ?? null,
-      createdBy: actor?.id,
+      createdBy: auditUserId(actor?.id),
       updatedBy: actor?.id,
     });
     const saved = await this.titleRepository.save(title);

@@ -26,6 +26,7 @@ import {
 } from './dto/focal-no.tool';
 import type { SetEmployeeActiveDto } from './dto/set-employee-active.dto';
 import type { UpdateEmployeeDto } from './dto/update-employee.dto';
+import { auditUserId } from '../../../tools/audit-user-id.tool';
 
 const ALLOWED_IMAGE_MIME = new Set([
   'image/png',
@@ -499,7 +500,7 @@ export class EmployeeService {
       hireDate: dto.hireDate ?? null,
       endDate: dto.endDate ?? null,
       remark: dto.remark ?? null,
-      createdBy: actor?.id ?? null,
+      createdBy: auditUserId(actor?.id),
       updatedBy: actor?.id ?? null,
     });
 
