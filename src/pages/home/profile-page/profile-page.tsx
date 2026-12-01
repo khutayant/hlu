@@ -71,7 +71,7 @@ function ProfilePage() {
   const [savingAvatar, setSavingAvatar] = useState(false);
   const [savingCover, setSavingCover] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
-  const [pickerKey, setPickerKey] = useState(0);
+  const [pickerKey] = useState(0);
   const [roles, setRoles] = useState<GrantedRole[] | null>(null);
   const avatarBlobRef = useRef<string | null>(null);
   const coverBlobRef = useRef<string | null>(null);

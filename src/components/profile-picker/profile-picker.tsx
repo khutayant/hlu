@@ -179,16 +179,11 @@ function ProfilePicker({
             width={90}
             height={90}
             style={{
+              width: '100%',
+              height: '100%',
               objectFit: 'cover',
               borderRadius: '50%',
               display: 'block',
-            }}
-            styles={{
-              root: {
-                width: '100%',
-                height: '100%',
-                display: 'block',
-              },
             }}
           />
         ) : (
@@ -253,11 +248,10 @@ function ProfilePicker({
                 width='100%'
                 height={COVER_DISPLAY_HEIGHT}
                 style={{
+                  width: '100%',
+                  height: '100%',
                   objectFit: 'cover',
                   display: 'block',
-                }}
-                styles={{
-                  root: { width: '100%', height: '100%', display: 'block' },
                 }}
               />
             ) : (

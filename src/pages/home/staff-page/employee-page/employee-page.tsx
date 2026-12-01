@@ -3,7 +3,6 @@ import {
   ExportOutlined,
   IdcardOutlined,
   ImportOutlined,
-  InfoCircleOutlined,
   MoreOutlined,
   PlusOutlined,
   SearchOutlined,

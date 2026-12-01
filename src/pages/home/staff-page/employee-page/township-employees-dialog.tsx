@@ -2,7 +2,7 @@ import { DownloadOutlined } from '@ant-design/icons';
 import { Button, Empty, Flex, Select, Spin, Table, Typography } from 'antd';
 import type { ColumnsType, TableProps } from 'antd/es/table';
 import ExcelJS from 'exceljs';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type Key } from 'react';
 import {
   listEmployeesRequest,
   type Employee,
@@ -309,7 +309,7 @@ export function TownshipEmployeesDialogBody({
       dataIndex: 'no',
       key: 'no',
       width: 64,
-      align: 'center',
+      align: 'center' as const,
     },
     {
       title: t('employeeOverviewPage.townshipList.columns.name'),
@@ -331,7 +331,8 @@ export function TownshipEmployeesDialogBody({
       filters: townshipFilters,
       filterSearch: true,
       filterMultiple: true,
-      onFilter: (value, row) => row.township === value,
+      onFilter: (value: Key | boolean, row: TownshipEmployeeRow) =>
+        row.township === value,
     },
     {
       title: t('employeeOverviewPage.townshipList.columns.organization'),
@@ -347,7 +348,8 @@ export function TownshipEmployeesDialogBody({
       filters: designationFilters,
       filterSearch: true,
       filterMultiple: true,
-      onFilter: (value, row) => row.designation === value,
+      onFilter: (value: Key | boolean, row: TownshipEmployeeRow) =>
+        row.designation === value,
     },
     {
       title: t('employeeOverviewPage.townshipList.columns.experience'),

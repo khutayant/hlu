@@ -1,6 +1,5 @@
 import {
   CheckCircleOutlined,
-  DeleteOutlined,
   ExclamationCircleFilled,
   ImportOutlined,
   ReloadOutlined,

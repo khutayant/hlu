@@ -329,7 +329,6 @@ function applyListValidation(
     errorStyle: 'warning',
     errorTitle: 'Invalid value',
     error: 'Please select a value from the list.',
-    showDropDown: false,
   };
 }
 
