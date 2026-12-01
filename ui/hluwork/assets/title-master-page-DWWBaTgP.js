@@ -1,0 +1,1 @@
+import{i as e,t}from"./jsx-runtime-Du9tLpmH.js";var n=t();function r(){return(0,n.jsx)(e,{to:`/staff/title`,replace:!0})}export{r as default};

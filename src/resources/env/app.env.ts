@@ -53,7 +53,11 @@ export const AppEnv: AppEnvDto = {
   API_BASE_URL: `/api/${base}`,
 
   // database
-  DATABASE_URL: process.env.DATABASE_URL!,
+  DATABASE: (process.env.DATABASE ?? '').trim(),
+  DATABASE_USERNAME: (process.env.DATABASE_USERNAME ?? '').trim(),
+  DATABASE_PASSWORD: process.env.DATABASE_PASSWORD ?? '',
+  DATABASE_HOST: (process.env.DATABASE_HOST ?? 'localhost').trim(),
+  DATABASE_PORT: Number(process.env.DATABASE_PORT ?? 5432),
 
   // storage
   STORAGE_DIR: storageDir,

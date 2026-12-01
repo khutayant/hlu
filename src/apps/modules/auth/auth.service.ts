@@ -120,31 +120,66 @@ export class AuthService implements OnModuleInit {
 
     this.issuer = discovery.issuer;
     this.acceptedIssuers = this.buildAcceptedIssuers(discovery.issuer);
+    // Browser-facing (keep public host/port from discovery, e.g. localhost:9054).
     this.authorizeUrl = discovery.authorization_endpoint;
-    this.tokenUrl = discovery.token_endpoint;
-    this.revocationUrl = discovery.revocation_endpoint ?? null;
     this.endSessionUrl = discovery.end_session_endpoint ?? null;
-    this.introspectionUrl = discovery.introspection_endpoint ?? null;
-    this.userinfoUrl = discovery.userinfo_endpoint ?? null;
-    this.jwks = createRemoteJWKSet(new URL(discovery.jwks_uri));
+    // Server back-channel: rewrite to WSO2_BASE_URL origin (e.g. https://hlu-idp:9443)
+    // when discovery advertises the browser URL (localhost:9054) after proxyPort.
+    this.tokenUrl = this.rewriteBackChannelUrl(discovery.token_endpoint);
+    this.revocationUrl = discovery.revocation_endpoint
+      ? this.rewriteBackChannelUrl(discovery.revocation_endpoint)
+      : null;
+    this.introspectionUrl = discovery.introspection_endpoint
+      ? this.rewriteBackChannelUrl(discovery.introspection_endpoint)
+      : null;
+    this.userinfoUrl = discovery.userinfo_endpoint
+      ? this.rewriteBackChannelUrl(discovery.userinfo_endpoint)
+      : null;
+    const jwksUri = this.rewriteBackChannelUrl(discovery.jwks_uri);
+    this.jwks = createRemoteJWKSet(new URL(jwksUri));
     this.ready = true;
     this.logger.log(
-      `WSO2 OIDC ready (issuer=${this.issuer}; accepted=${this.acceptedIssuers.join(', ')})`,
+      `WSO2 OIDC ready (issuer=${this.issuer}; accepted=${this.acceptedIssuers.join(', ')}; token=${this.tokenUrl})`,
     );
+  }
+
+  /**
+   * Map discovery URLs onto {@link AppEnv.WSO2_BASE_URL}'s origin for server-side
+   * calls. Public proxy URLs (browser → host:9054) are not reachable as
+   * localhost from inside the API container.
+   */
+  private rewriteBackChannelUrl(url: string) {
+    const baseOrigin = new URL(AppEnv.WSO2_BASE_URL).origin;
+    const discovered = new URL(url);
+    if (discovered.origin === baseOrigin) {
+      return url;
+    }
+    return `${baseOrigin}${discovered.pathname}${discovered.search}`;
   }
 
   private buildAcceptedIssuers(discoveryIssuer: string) {
     const { WSO2_BASE_URL, WSO2_TENANT, WSO2_ORG_ID } = AppEnv;
-    const base = WSO2_BASE_URL.replace(/\/$/, '');
-    return [
+    // Discovery may advertise the browser host (localhost:9054) while tokens
+    // also use the in-network host (hlu-idp:9443), and vice versa — accept both.
+    const origins = [
       ...new Set(
-        [
-          discoveryIssuer,
-          `${base}/oauth2/token`,
-          `${base}/t/${WSO2_TENANT}/oauth2/token`,
-          `${base}/t/${WSO2_TENANT}/o/${WSO2_ORG_ID}/oauth2/token`,
-        ].filter(Boolean),
+        [WSO2_BASE_URL, discoveryIssuer]
+          .filter(Boolean)
+          .map((value) => new URL(value).origin),
       ),
+    ];
+    const paths = [
+      '/oauth2/token',
+      `/t/${WSO2_TENANT}/oauth2/token`,
+      `/t/${WSO2_TENANT}/o/${WSO2_ORG_ID}/oauth2/token`,
+    ];
+    return [
+      ...new Set([
+        discoveryIssuer,
+        ...origins.flatMap((origin) =>
+          paths.map((path) => `${origin}${path}`),
+        ),
+      ]),
     ];
   }
 
@@ -169,7 +204,10 @@ export class AuthService implements OnModuleInit {
 
   private async parseLoginState(state: string): Promise<PendingLogin> {
     try {
-      const { payload } = await jwtVerify(state, this.loginStateSecret());
+      const { payload } = await jwtVerify(state, this.loginStateSecret(), {
+        // Tolerate small clock skew after container recreate / host NTP.
+        clockTolerance: 60,
+      });
       const cv = typeof payload.cv === 'string' ? payload.cv : '';
       const ru = typeof payload.ru === 'string' ? payload.ru : '';
       const rt = typeof payload.rt === 'string' ? payload.rt : '/';
@@ -482,6 +520,8 @@ export class AuthService implements OnModuleInit {
 
   /**
    * Map WSO2 claim dialect URIs onto standard OIDC claim names.
+   * Username-like values that equal `sub` are dropped (WSO2 often echoes the
+   * user UUID into username / preferred_username until attributes are mapped).
    */
   private normalizeOidcClaims(
     input: Partial<OidcJwtPayload> | Record<string, unknown>,
@@ -489,21 +529,28 @@ export class AuthService implements OnModuleInit {
     const raw = { ...input } as Record<string, unknown>;
     const read = (...keys: string[]) => {
       for (const key of keys) {
-        const value = raw[key];
-        if (typeof value === 'string' && value.trim()) {
-          return value.trim();
+        const value = this.asNonEmptyString(raw[key]);
+        if (value) {
+          return value;
         }
       }
       return undefined;
     };
 
-    const preferredUsername = read(
+    const sub = this.asNonEmptyString(raw.sub) ?? '';
+
+    let preferredUsername = read(
       'preferred_username',
       'username',
       'upn',
       'http://wso2.org/claims/username',
       'http://wso2.org/claims/userprincipal',
     );
+    // Never treat IdP subject / user id as a login username.
+    if (sub && preferredUsername === sub) {
+      preferredUsername = undefined;
+    }
+
     const email = read(
       'email',
       'http://wso2.org/claims/emailaddress',
@@ -521,33 +568,15 @@ export class AuthService implements OnModuleInit {
     );
     const name = read('name', 'http://wso2.org/claims/fullname');
 
-    const subRaw = raw.sub;
-    const sub =
-      typeof subRaw === 'string' && subRaw
-        ? subRaw
-        : typeof preferredUsername === 'string'
-          ? preferredUsername
-          : '';
-
     return {
       ...raw,
       sub,
-      preferred_username:
-        preferredUsername ??
-        (typeof raw.preferred_username === 'string'
-          ? raw.preferred_username
-          : undefined),
-      username:
-        preferredUsername ??
-        (typeof raw.username === 'string' ? raw.username : undefined),
-      email: email ?? (typeof raw.email === 'string' ? raw.email : undefined),
-      given_name:
-        givenName ??
-        (typeof raw.given_name === 'string' ? raw.given_name : undefined),
-      family_name:
-        familyName ??
-        (typeof raw.family_name === 'string' ? raw.family_name : undefined),
-      name: name ?? (typeof raw.name === 'string' ? raw.name : undefined),
+      preferred_username: preferredUsername,
+      username: preferredUsername,
+      email,
+      given_name: givenName,
+      family_name: familyName,
+      name,
       email_verified:
         typeof raw.email_verified === 'boolean'
           ? raw.email_verified
@@ -580,19 +609,41 @@ export class AuthService implements OnModuleInit {
       const { payload } = await jwtVerify(idToken, this.jwks, {
         issuer: this.acceptedIssuers,
         audience: AppEnv.WSO2_CLIENT_ID,
+        clockTolerance: 60,
       });
       return this.normalizeOidcClaims(payload as OidcJwtPayload);
     } catch (error) {
+      const receivedIss = this.peekJwtClaim(idToken, 'iss');
       this.logger.debug(
-        `ID token verification failed: ${error instanceof Error ? error.message : String(error)}`,
+        `ID token verification failed: ${error instanceof Error ? error.message : String(error)}` +
+          (receivedIss ? ` (iss=${receivedIss})` : '') +
+          ` accepted=[${this.acceptedIssuers.join(', ')}]`,
       );
       throw new UnauthorizedException('Invalid ID token');
     }
   }
 
+  /** Best-effort unread claim peek for debug logs (no verify). */
+  private peekJwtClaim(token: string, claim: string): string | null {
+    try {
+      const part = token.split('.')[1];
+      if (!part) {
+        return null;
+      }
+      const json = Buffer.from(part, 'base64url').toString('utf8');
+      const payload = JSON.parse(json) as Record<string, unknown>;
+      const value = payload[claim];
+      return typeof value === 'string' ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
   /**
-   * API bearer validation: JWT access tokens via JWKS; opaque tokens via
-   * WSO2 introspection (and userinfo for profile claims when needed).
+   * API bearer validation:
+   * 1) JWT access tokens → JWKS
+   * 2) Opaque tokens → WSO2 introspection
+   * 3) If introspect is denied (common for WSO2 org apps) → userinfo with Bearer
    */
   private async resolveAccessTokenClaims(
     accessToken: string,
@@ -600,7 +651,24 @@ export class AuthService implements OnModuleInit {
     if (this.isJwt(accessToken)) {
       return this.verifyJwtAccessToken(accessToken);
     }
-    return this.introspectAccessToken(accessToken);
+
+    try {
+      return await this.introspectAccessToken(accessToken);
+    } catch (error) {
+      if (!(error instanceof UnauthorizedException)) {
+        throw error;
+      }
+      this.logger.debug(
+        'WSO2 introspection unavailable; falling back to userinfo for opaque access token',
+      );
+      const profile = this.normalizeOidcClaims(
+        await this.fetchUserInfo(accessToken),
+      );
+      if (!profile.sub) {
+        throw new UnauthorizedException('Invalid access token');
+      }
+      return profile;
+    }
   }
 
   private async verifyJwtAccessToken(
@@ -610,6 +678,7 @@ export class AuthService implements OnModuleInit {
     try {
       const { payload } = await jwtVerify(accessToken, this.jwks, {
         issuer: this.acceptedIssuers,
+        clockTolerance: 60,
       });
 
       const claims = this.normalizeOidcClaims(payload as OidcJwtPayload);
@@ -646,6 +715,11 @@ export class AuthService implements OnModuleInit {
       );
     }
 
+    // Prefer Basic + form client credentials (WSO2 IS org endpoints vary).
+    const basic = Buffer.from(
+      `${encodeURIComponent(AppEnv.WSO2_CLIENT_ID)}:${encodeURIComponent(AppEnv.WSO2_CLIENT_SECRET)}`,
+      'utf8',
+    ).toString('base64');
     const body = new URLSearchParams({
       token: accessToken,
       token_type_hint: 'access_token',
@@ -655,14 +729,17 @@ export class AuthService implements OnModuleInit {
 
     const response = await fetch(this.introspectionUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Authorization: `Basic ${basic}`,
+      },
       body,
     });
 
     if (!response.ok) {
       const text = await response.text();
       this.logger.debug(
-        `WSO2 introspection failed: ${response.status} ${text}`,
+        `WSO2 introspection failed (${this.introspectionUrl}): ${response.status} ${text}`,
       );
       throw new UnauthorizedException('Invalid access token');
     }
@@ -719,22 +796,50 @@ export class AuthService implements OnModuleInit {
     const response = await fetch(this.userinfoUrl, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
-        Accept: 'application/json',
+        // WSO2 may return JSON or a signed JWT depending on app config.
+        Accept: 'application/json, application/jwt',
       },
     });
+    const text = await response.text();
     if (!response.ok) {
-      const text = await response.text();
-      this.logger.debug(
+      this.logger.warn(
         `WSO2 userinfo failed: ${response.status} ${text.slice(0, 200)}`,
       );
       return {};
     }
 
-    const data = await this.readResponseJson<Record<string, unknown>>(
-      response,
-      'WSO2 userinfo',
-    );
-    return data ?? {};
+    const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+    const looksLikeJwt =
+      contentType.includes('application/jwt') ||
+      (text.split('.').length === 3 && !text.trimStart().startsWith('{'));
+
+    if (looksLikeJwt) {
+      try {
+        const { payload } = await jwtVerify(text.trim(), this.jwks, {
+          issuer: this.acceptedIssuers,
+          clockTolerance: 60,
+        });
+        return payload as Partial<OidcJwtPayload>;
+      } catch (error) {
+        this.logger.warn(
+          `WSO2 userinfo JWT verify failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return {};
+      }
+    }
+
+    if (!text.trim()) {
+      this.logger.debug('WSO2 userinfo: empty response body');
+      return {};
+    }
+    try {
+      return JSON.parse(text) as Record<string, unknown>;
+    } catch (error) {
+      this.logger.warn(
+        `WSO2 userinfo: invalid JSON (${response.status}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return {};
+    }
   }
 
   private async verifyAccessToken(
@@ -761,10 +866,12 @@ export class AuthService implements OnModuleInit {
 
     if (!username) {
       this.logger.warn(
-        `WSO2 login for sub=${idpSubject} has no username claim (preferred_username/username). email=${payload.email ?? 'n/a'}`,
+        `WSO2 login for sub=${idpSubject} has no usable username ` +
+          `(configure hlumm → User Attributes → Username / Email; ` +
+          `email=${payload.email ? 'present' : 'n/a'})`,
       );
     } else {
-      this.logger.debug(
+      this.logger.log(
         `WSO2 login for sub=${idpSubject} resolved username=${username}`,
       );
     }
@@ -834,30 +941,44 @@ export class AuthService implements OnModuleInit {
 
   /**
    * Login name from IdP claims only. Never returns OIDC `sub` / WSO2 user id.
-   * Prefers real usernames over email.
+   *
+   * Priority once WSO2 User Attributes are configured:
+   * `preferred_username` / `username` → `upn` → WSO2 username URI → `email`.
    */
   private resolveUsernameClaim(payload: OidcJwtPayload): string | null {
-    const candidates = [
+    const candidates: unknown[] = [
       payload.preferred_username,
       payload.username,
       payload.upn,
-      typeof payload['http://wso2.org/claims/username'] === 'string'
-        ? payload['http://wso2.org/claims/username']
-        : undefined,
+      payload['http://wso2.org/claims/username'],
+      payload['http://wso2.org/claims/userprincipal'],
+      // Last resort if username attribute still echoes sub.
+      payload.email,
     ];
 
     for (const raw of candidates) {
-      const value = typeof raw === 'string' ? raw.trim() : '';
+      const value = this.asNonEmptyString(raw);
       if (!value) {
         continue;
       }
-      // Guard against IdPs that echo `sub` into username-like claims.
       if (payload.sub && value === payload.sub) {
         continue;
       }
       return value;
     }
 
+    return null;
+  }
+
+  private asNonEmptyString(raw: unknown): string | null {
+    if (typeof raw === 'string') {
+      const value = raw.trim();
+      return value || null;
+    }
+    // Some IdPs return single-value claims as a one-element array.
+    if (Array.isArray(raw) && raw.length > 0) {
+      return this.asNonEmptyString(raw[0]);
+    }
     return null;
   }
 

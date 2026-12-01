@@ -12,7 +12,11 @@ export type AppEnvDto = {
   API_BASE_URL: string;
 
   // database
-  DATABASE_URL: string;
+  DATABASE: string;
+  DATABASE_USERNAME: string;
+  DATABASE_PASSWORD: string;
+  DATABASE_HOST: string;
+  DATABASE_PORT: number;
 
   // storage
   STORAGE_DIR: string;

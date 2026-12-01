@@ -1,0 +1,43 @@
+# HLU Postgres — start once; leave running while rebuilding the API
+#
+#   docker compose -f hlu-postgres.yml --env-file /path/to/env up -d
+#
+# Needs DATABASE / DATABASE_USERNAME / DATABASE_PASSWORD from --env-file.
+# Host: localhost:9055  |  Docker DNS: hlu-postgres:5432
+# Project name: hlu (groups with idp-server / hlu-server)
+
+name: hlu
+
+services:
+  hlu-postgres:
+    image: postgres:16-alpine
+    container_name: hlu-postgres
+    restart: unless-stopped
+    ports:
+      - '9055:5432'
+    environment:
+      POSTGRES_USER: ${DATABASE_USERNAME:?Set DATABASE_USERNAME in --env-file}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in --env-file}
+      POSTGRES_DB: ${DATABASE:?Set DATABASE in --env-file}
+    volumes:
+      - hlu-pgdata:/var/lib/postgresql/data
+    networks:
+      - hlu-network
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+networks:
+  hlu-network:
+    name: hlu-network
+
+volumes:
+  hlu-pgdata:
+    name: hlu-pgdata

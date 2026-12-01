@@ -6,7 +6,7 @@ NestJS 12 API for Heartland Union.
 
 ```bash
 cp .env-mock .env
-# edit .env (DATABASE_URL + WSO2_CLIENT_ID / WSO2_CLIENT_SECRET)
+# edit .env (DATABASE_* + WSO2_CLIENT_ID / WSO2_CLIENT_SECRET)
 npm install
 npm run migration:ts:run   # includes keycloakId → idpSubject
 npm run start:dev
@@ -16,8 +16,8 @@ npm run start:dev
 
 | Path | Description |
 |------|-------------|
-| `/` | Redirect to UI |
-| `/ui/hlu` (+ SPA) | Packaged UI static files |
+| `/` | Redirect to default UI (`UI_BASE_URL`, usually `/ui/hlu/`) |
+| `/ui/{app}/` (+ SPA) | Packaged UI from `ui/{app}/` (`hlu`, `hluwork`, …) |
 | `/health` | Liveness `{ status: "ok" }` |
 | `/api/hlu/ping` | `{ status: "pong", timestamp }` |
 | `/api/hlu/version` | App version info |

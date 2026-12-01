@@ -1,0 +1,58 @@
+# HLU API — Nest (+ packaged UI). Rebuild this without touching Postgres.
+#
+# Start Postgres first (hlu-postgres.yml), then:
+#   docker compose -f hlu-server.yml --env-file /path/to/env up -d --build
+#
+# Host: localhost:9056  |  UI: /ui/hlu/ , /ui/hluwork/
+# WSO2_BASE_URL must be https://hlu-idp:9443 (not localhost:9054).
+# Project name: hlu (groups with idp-server / hlu-postgres)
+
+name: hlu
+
+services:
+  hlu-server:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: hlu-server:local
+    container_name: hlu-server
+    restart: unless-stopped
+    ports:
+      - '9056:3300'
+    # Vars come from CLI `--env-file` only (no hardcoded .env path).
+    environment:
+      NAME: ${NAME:-Heartland Union}
+      PORT: '3300'
+      BASE: ${BASE:-hlu}
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE: ${DATABASE:?Set DATABASE in --env-file}
+      DATABASE_USERNAME: ${DATABASE_USERNAME:?Set DATABASE_USERNAME in --env-file}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in --env-file}
+      DATABASE_HOST: hlu-postgres
+      DATABASE_PORT: '5432'
+      STORAGE_DIR: /data
+      TEMP_DIR: /data/temps
+      ALLOW_ORIGINS: ${ALLOW_ORIGINS:-*}
+      ALLOW_METHODS: ${ALLOW_METHODS:-GET, POST, PATCH, DELETE}
+      ALLOW_HEADERS: ${ALLOW_HEADERS:-Content-Type, Authorization}
+      SYSTEM_ADMIN_USERNAME: ${SYSTEM_ADMIN_USERNAME:-}
+      WSO2_BASE_URL: ${WSO2_BASE_URL:?Set WSO2_BASE_URL in --env-file}
+      WSO2_TENANT: ${WSO2_TENANT:-carbon.super}
+      WSO2_ORG_ID: ${WSO2_ORG_ID:?Set WSO2_ORG_ID in --env-file}
+      WSO2_CLIENT_ID: ${WSO2_CLIENT_ID:?Set WSO2_CLIENT_ID in --env-file}
+      WSO2_CLIENT_SECRET: ${WSO2_CLIENT_SECRET:?Set WSO2_CLIENT_SECRET in --env-file}
+      WSO2_REDIRECT_URIS: ${WSO2_REDIRECT_URIS:?Set WSO2_REDIRECT_URIS in --env-file}
+      WSO2_ACCOUNT_URL: ${WSO2_ACCOUNT_URL:-}
+      WSO2_TLS_INSECURE: ${WSO2_TLS_INSECURE:-true}
+    volumes:
+      - hlu-data:/data
+    networks:
+      - hlu-network
+
+networks:
+  hlu-network:
+    name: hlu-network
+
+volumes:
+  hlu-data:
+    name: hlu-data

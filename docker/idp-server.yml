@@ -1,0 +1,48 @@
+# HLU IdP — WSO2 Identity Server (separate from app stack)
+#
+# From this folder:
+#   cp .env.idp.example .env.idp
+#   docker compose -f idp-server.yml --env-file .env.idp up -d
+#
+# Custom env path (do not also require docker/.env.idp):
+#   docker compose -f idp-server.yml --env-file /absolute/or/relative/my-idp.env up -d
+#
+# Host: https://localhost:9054  (console / myaccount)
+# Docker DNS (hlu-network): https://hlu-idp:9443
+# Network is created on first `up` if it does not exist.
+#
+# Configure WSO2 here (deployment.toml mounts, JAVA_OPTS, etc.) without
+# coupling to hlu-server / Postgres compose.
+# Project name matches hlu-server.yml so both stacks group under "hlu".
+
+name: hlu
+
+services:
+  hlu-idp:
+    image: ${WSO2_IMAGE:-wso2/wso2is:7.3.0}
+    # Official WSO2 IS images are linux/amd64; Apple Silicon runs via Docker Desktop emulation.
+    platform: ${WSO2_PLATFORM:-linux/amd64}
+    container_name: hlu-idp
+    restart: unless-stopped
+    ports:
+      - '${WSO2_HOST_PORT:-9054}:9443'
+    environment:
+      JAVA_OPTS: ${JAVA_OPTS:-}
+      # Used by idp/docker-entrypoint.sh so redirects use the published host port.
+      WSO2_HOST_PORT: ${WSO2_HOST_PORT:-9054}
+      WSO2_PUBLIC_HOST: ${WSO2_PUBLIC_HOST:-localhost}
+    entrypoint: ['/bin/sh', '/hlu-idp-entrypoint.sh']
+    volumes:
+      - hlu-idp-data:/home/wso2carbon/wso2is-7.3.0/repository
+      - ./idp/docker-entrypoint.sh:/hlu-idp-entrypoint.sh:ro
+    networks:
+      - hlu-network
+    # First boot often takes several minutes (JVM + IS startup).
+
+networks:
+  hlu-network:
+    name: hlu-network
+
+volumes:
+  hlu-idp-data:
+    name: hlu-idp-data

@@ -37,7 +37,7 @@ export class ManualGenerated1795100000000 implements MigrationInterface {
   public async down(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
       ALTER TABLE "immunization_session_master"
-      DROP CONSTRAINT "CHK_immunization_session_sessionNo"
+      DROP CONSTRAINT IF EXISTS "CHK_immunization_session_sessionNo"
     `);
     await queryRunner.query(`
       ALTER TABLE "immunization_session_master"

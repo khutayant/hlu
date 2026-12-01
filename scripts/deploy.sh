@@ -5,8 +5,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 # Local: .env is optional if vars are already exported (e.g. Vercel dashboard).
-if [[ ! -f "$ROOT/.env" && -z "${DATABASE_URL:-}" ]]; then
-  echo "DATABASE_URL is required — add .env (from .env-mock) or set env vars in the host (Vercel → Settings → Environment Variables)."
+if [[ ! -f "$ROOT/.env" && -z "${DATABASE:-}" ]]; then
+  echo "DATABASE_* is required — add .env (from .env-mock) or set env vars in the host (Vercel → Settings → Environment Variables)."
   exit 1
 fi
 
