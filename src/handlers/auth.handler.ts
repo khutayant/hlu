@@ -8,7 +8,7 @@ export type AuthUserImage = {
 
 export type AuthUser = {
   id: string;
-  keycloakId: string;
+  idpSubject: string;
   username: string;
   email?: string | null;
   emailVerified?: boolean;
@@ -26,12 +26,15 @@ export type AuthTokens = {
   expiresIn: number;
   refreshExpiresIn: number;
   tokenType: string;
+  /** OIDC ID token — needed for WSO2 RP-initiated logout. */
+  idToken?: string | null;
   user: AuthUser;
   returnTo?: string;
 };
 
 const ACCESS_TOKEN_KEY = 'hlu-work-access-token';
 const REFRESH_TOKEN_KEY = 'hlu-work-refresh-token';
+const ID_TOKEN_KEY = 'hlu-work-id-token';
 const USER_KEY = 'hlu-work-user';
 
 async function readErrorMessage(response: Response): Promise<string> {
@@ -49,7 +52,7 @@ async function readErrorMessage(response: Response): Promise<string> {
   return `Request failed (${response.status})`;
 }
 
-/** SPA callback URL registered with Keycloak (must match server allowlist). */
+/** SPA callback URL registered with WSO2 (must match server allowlist). */
 export function getAuthRedirectUri() {
   const path =
     BASE_URL === '/'
@@ -58,24 +61,35 @@ export function getAuthRedirectUri() {
   return `${window.location.origin}${path}`;
 }
 
+/** Post-logout landing page (WSO2 Allowed logout URLs). */
+export function getPostLogoutRedirectUri() {
+  const path =
+    BASE_URL === '/' ? '/auth/login' : `${BASE_URL}/auth/login`;
+  return `${window.location.origin}${path}`;
+}
+
 export async function beginLoginRequest(
   returnTo = '/',
-  kcAction?: 'UPDATE_PASSWORD',
-): Promise<{ authorizeUrl: string; state: string }> {
+): Promise<{
+  authorizeUrl: string;
+  state: string;
+  accountUrl?: string | null;
+}> {
   const params = new URLSearchParams({
     redirectUri: getAuthRedirectUri(),
     returnTo,
   });
-  if (kcAction) {
-    params.set('kcAction', kcAction);
-  }
   const response = await fetch(`${API_URL}v1/auth/login?${params.toString()}`);
 
   if (!response.ok) {
     throw new Error(await readErrorMessage(response));
   }
 
-  return (await response.json()) as { authorizeUrl: string; state: string };
+  return (await response.json()) as {
+    authorizeUrl: string;
+    state: string;
+    accountUrl?: string | null;
+  };
 }
 
 export async function completeLoginRequest(
@@ -109,12 +123,30 @@ export async function refreshRequest(refreshToken: string): Promise<AuthTokens> 
   return (await response.json()) as AuthTokens;
 }
 
-export async function logoutRequest(refreshToken?: string | null) {
-  await fetch(`${API_URL}v1/auth/logout`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(refreshToken ? { refreshToken } : {}),
-  }).catch(() => undefined);
+export async function logoutRequest(options?: {
+  refreshToken?: string | null;
+  idToken?: string | null;
+}): Promise<{ success: boolean; endSessionUrl?: string | null }> {
+  try {
+    const response = await fetch(`${API_URL}v1/auth/logout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        refreshToken: options?.refreshToken || undefined,
+        idToken: options?.idToken || undefined,
+        postLogoutRedirectUri: getPostLogoutRedirectUri(),
+      }),
+    });
+    if (!response.ok) {
+      return { success: true, endSessionUrl: null };
+    }
+    return (await response.json()) as {
+      success: boolean;
+      endSessionUrl?: string | null;
+    };
+  } catch {
+    return { success: true, endSessionUrl: null };
+  }
 }
 
 export async function meRequest(): Promise<AuthUser> {
@@ -132,6 +164,11 @@ export async function meRequest(): Promise<AuthUser> {
 export function persistSession(tokens: AuthTokens) {
   localStorage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken);
   localStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken);
+  if (tokens.idToken) {
+    localStorage.setItem(ID_TOKEN_KEY, tokens.idToken);
+  } else {
+    localStorage.removeItem(ID_TOKEN_KEY);
+  }
   localStorage.setItem(USER_KEY, JSON.stringify(tokens.user));
 }
 
@@ -142,6 +179,7 @@ export function persistUser(user: AuthUser) {
 export function clearSession() {
   localStorage.removeItem(ACCESS_TOKEN_KEY);
   localStorage.removeItem(REFRESH_TOKEN_KEY);
+  localStorage.removeItem(ID_TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
 }
 
@@ -151,6 +189,10 @@ export function getAccessToken() {
 
 export function getRefreshToken() {
   return localStorage.getItem(REFRESH_TOKEN_KEY);
+}
+
+export function getIdToken() {
+  return localStorage.getItem(ID_TOKEN_KEY);
 }
 
 export function getStoredUser(): AuthUser | null {

@@ -4,6 +4,9 @@ import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../../providers/auth.provider';
 import { useI18n } from '../../../providers/i18n.provider';
 
+/** Primary red from HLU heart logo. */
+const HLU_PRIMARY = '#E03040';
+
 function LoginPage() {
   const { t } = useI18n();
   const { signIn } = useAuth();
@@ -39,7 +42,7 @@ function LoginPage() {
         background: '#fff',
         borderRadius: 12,
         border: '1px solid rgba(5, 5, 5, 0.06)',
-        boxShadow: '0 8px 24px rgba(21, 101, 192, 0.08)',
+        boxShadow: '0 8px 24px rgba(224, 48, 64, 0.1)',
       }}
     >
       <Typography.Title level={4} style={{ marginTop: 0, marginBottom: 4 }}>
@@ -64,8 +67,12 @@ function LoginPage() {
         block
         loading={submitting}
         onClick={() => void onSignIn()}
+        style={{
+          background: HLU_PRIMARY,
+          borderColor: HLU_PRIMARY,
+        }}
       >
-        {t('auth.signInKeycloak')}
+        {t('auth.signIn')}
       </Button>
     </div>
   );

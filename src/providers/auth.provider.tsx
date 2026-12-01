@@ -17,6 +17,7 @@ import {
   completeLoginRequest,
   displayName as formatDisplayName,
   getAccessToken,
+  getIdToken,
   getRefreshToken,
   getStoredUser,
   logoutRequest,
@@ -32,11 +33,11 @@ type AuthContextValue = {
   isAuthenticated: boolean;
   isBootstrapping: boolean;
   displayName: string | null;
-  /** Redirect browser to Keycloak login (password + MFA screens). */
+  /** Redirect browser to WSO2 login. */
   signIn: (returnTo?: string) => Promise<void>;
-  /** Open Keycloak's update-password screen, then return to Security. */
+  /** Open WSO2 My Account (password / profile), when configured. */
   changePassword: () => Promise<void>;
-  /** Finish login after Keycloak redirects back with code + state. */
+  /** Finish login after WSO2 redirects back with code + state. */
   completeSignIn: (code: string, state: string) => Promise<string>;
   signOut: () => Promise<void>;
   /** Replace the in-memory + persisted user (e.g. after profile image update). */
@@ -137,11 +138,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const changePassword = useCallback(async () => {
-    const { authorizeUrl } = await beginLoginRequest(
-      '/profile/security',
-      'UPDATE_PASSWORD',
-    );
-    window.location.assign(authorizeUrl);
+    const { accountUrl } = await beginLoginRequest('/profile/security');
+    if (!accountUrl) {
+      throw new Error('Account URL is not configured');
+    }
+    window.location.assign(accountUrl);
   }, []);
 
   const completeSignIn = useCallback(
@@ -156,9 +157,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     const refreshToken = getRefreshToken();
-    await logoutRequest(refreshToken);
+    const idToken = getIdToken();
+    const result = await logoutRequest({ refreshToken, idToken });
     clearSession();
     applySession(null);
+    // End WSO2 browser SSO session so the next Sign in asks for credentials.
+    if (result.endSessionUrl) {
+      window.location.assign(result.endSessionUrl);
+    }
   }, [applySession]);
 
   const setUser = useCallback(
