@@ -7,10 +7,11 @@ const REQUIRED_KEYS: (keyof AppEnvDto)[] = [
   'DATABASE_URL',
   'STORAGE_DIR',
   'TEMP_DIR',
-  'KEYCLOAK_URL',
-  'KEYCLOAK_REALM',
-  'KEYCLOAK_CLIENT_ID',
-  'KEYCLOAK_CLIENT_SECRET',
+  'WSO2_BASE_URL',
+  'WSO2_TENANT',
+  'WSO2_ORG_ID',
+  'WSO2_CLIENT_ID',
+  'WSO2_CLIENT_SECRET',
 ];
 
 export function validateEnv(env: AppEnvDto) {

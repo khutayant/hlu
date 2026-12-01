@@ -17,11 +17,27 @@ function resolveDir(value: string | undefined, fallback: string) {
   return isAbsolute(path) ? path : resolve(cwd, path);
 }
 
+function splitList(value: string | undefined) {
+  return (value ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 const storageDir = resolveDir(
   process.env.STORAGE_DIR,
   join(cwd, '..', 'dir'),
 );
 const tempDir = resolveDir(process.env.TEMP_DIR, join(storageDir, 'temps'));
+
+const wso2TlsInsecure =
+  (process.env.WSO2_TLS_INSECURE ?? '').trim().toLowerCase() === 'true' ||
+  (process.env.WSO2_TLS_INSECURE ?? '').trim() === '1';
+
+// Local self-signed WSO2 HTTPS — never enable in production.
+if (wso2TlsInsecure) {
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+}
 
 export const AppEnv: AppEnvDto = {
   // app
@@ -43,35 +59,28 @@ export const AppEnv: AppEnvDto = {
   STORAGE_DIR: storageDir,
   TEMP_DIR: tempDir,
 
-  // keycloak
-  KEYCLOAK_URL: (process.env.KEYCLOAK_URL ?? 'http://localhost:3100').replace(
+  // WSO2
+  WSO2_BASE_URL: (process.env.WSO2_BASE_URL ?? 'https://localhost:3101').replace(
     /\/$/,
     '',
   ),
-  KEYCLOAK_REALM: process.env.KEYCLOAK_REALM ?? 'hlu',
-  KEYCLOAK_CLIENT_ID: process.env.KEYCLOAK_CLIENT_ID ?? 'hlu-server',
-  KEYCLOAK_CLIENT_SECRET: process.env.KEYCLOAK_CLIENT_SECRET!,
-  KEYCLOAK_REDIRECT_URIS: (
-    process.env.KEYCLOAK_REDIRECT_URIS ??
-    'http://localhost:5192/ui/hluwork/auth/callback,http://localhost:5191/ui/hlu/auth/callback'
-  )
-    .split(',')
-    .map((uri) => uri.trim())
-    .filter(Boolean),
+  WSO2_TENANT: (process.env.WSO2_TENANT ?? 'carbon.super').trim(),
+  WSO2_ORG_ID: (process.env.WSO2_ORG_ID ?? '').trim(),
+  WSO2_CLIENT_ID: (process.env.WSO2_CLIENT_ID ?? '').trim(),
+  WSO2_CLIENT_SECRET: process.env.WSO2_CLIENT_SECRET!,
+  WSO2_REDIRECT_URIS: splitList(
+    process.env.WSO2_REDIRECT_URIS ??
+      'http://localhost:5192/ui/hluwork/auth/callback,http://localhost:5191/ui/hlu/auth/callback',
+  ),
+  WSO2_ACCOUNT_URL: (process.env.WSO2_ACCOUNT_URL ?? '').trim(),
+  WSO2_TLS_INSECURE: wso2TlsInsecure,
 
   // allows
-  ALLOW_ORIGINS: (process.env.ALLOW_ORIGINS ?? '')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean),
-  ALLOW_METHODS: (process.env.ALLOW_METHODS ?? '')
-    .split(',')
-    .map((method) => method.trim()?.toUpperCase())
-    .filter(Boolean),
-  ALLOW_HEADERS: (process.env.ALLOW_HEADERS ?? '')
-    .split(',')
-    .map((header) => header.trim())
-    .filter(Boolean),
+  ALLOW_ORIGINS: splitList(process.env.ALLOW_ORIGINS),
+  ALLOW_METHODS: splitList(process.env.ALLOW_METHODS).map((method) =>
+    method.toUpperCase(),
+  ),
+  ALLOW_HEADERS: splitList(process.env.ALLOW_HEADERS),
 
   SYSTEM_ADMIN_USERNAME: (process.env.SYSTEM_ADMIN_USERNAME ?? '').trim(),
 };

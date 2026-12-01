@@ -13,12 +13,13 @@ import { FileInfo } from '../info/file-info.entity';
 import { EmployeeMaster } from './employee-master.entity';
 
 @Entity()
-@Unique(['keycloakId'])
+@Unique(['idpSubject'])
 @Unique(['username'])
 @Index(['email'])
 export class UserMaster extends BaseEntityWithUuid {
-  @Column({ type: 'varchar', length: 64 })
-  keycloakId!: string;
+  /** OIDC `sub` from the identity provider (WSO2). */
+  @Column({ type: 'varchar', length: 128 })
+  idpSubject!: string;
 
   @Column({ type: 'varchar', length: 100 })
   username!: string;

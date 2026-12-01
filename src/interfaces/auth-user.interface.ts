@@ -1,9 +1,8 @@
-import type { UserRoleEnum } from '../../libs/entity/src/enums/user-role.enum';
-
 export type AuthUser = {
   id: string;
-  keycloakId: string;
+  /** IdP subject (`sub` from WSO2 access token). */
+  idpSubject: string;
   username: string;
   email?: string | null;
-  role: UserRoleEnum;
+  role: string;
 };

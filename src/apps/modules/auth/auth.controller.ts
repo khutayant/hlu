@@ -24,7 +24,7 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   /**
-   * Start Keycloak Authorization Code + PKCE login.
+   * Start WSO2 Authorization Code + PKCE login.
    * Query: redirectUri (required, must be allowlisted), returnTo (optional path).
    * Returns authorizeUrl for the client to redirect the browser.
    */
@@ -38,17 +38,12 @@ export class AuthController {
   startLogin(
     @Query('redirectUri') redirectUri?: string,
     @Query('returnTo') returnTo?: string,
-    @Query('kcAction') kcAction?: string,
   ) {
-    return this.authService.startLogin(
-      redirectUri ?? '',
-      returnTo ?? '/',
-      kcAction,
-    );
+    return this.authService.startLogin(redirectUri ?? '', returnTo ?? '/');
   }
 
   /**
-   * Finish Keycloak login after redirect back to the SPA with ?code=&state=.
+   * Finish WSO2 login after redirect back to the SPA with ?code=&state=.
    */
   @Public()
   @ApiPost({
@@ -102,14 +97,27 @@ export class AuthController {
   })
   @HttpCode(200)
   async logout(@Body() body: unknown) {
+    const record =
+      body && typeof body === 'object'
+        ? (body as Record<string, unknown>)
+        : {};
+
     const refreshToken =
-      body &&
-      typeof body === 'object' &&
-      typeof (body as { refreshToken?: unknown }).refreshToken === 'string'
-        ? (body as { refreshToken: string }).refreshToken
+      typeof record.refreshToken === 'string'
+        ? record.refreshToken
+        : undefined;
+    const idToken =
+      typeof record.idToken === 'string' ? record.idToken : undefined;
+    const postLogoutRedirectUri =
+      typeof record.postLogoutRedirectUri === 'string'
+        ? record.postLogoutRedirectUri
         : undefined;
 
-    return this.authService.logout(refreshToken);
+    return this.authService.logout({
+      refreshToken,
+      idToken,
+      postLogoutRedirectUri,
+    });
   }
 
   @ApiGet({

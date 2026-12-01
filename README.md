@@ -6,8 +6,9 @@ NestJS 12 API for Heartland Union.
 
 ```bash
 cp .env-mock .env
-# edit .env (set DATABASE_URL)
+# edit .env (DATABASE_URL + WSO2_CLIENT_ID / WSO2_CLIENT_SECRET)
 npm install
+npm run migration:ts:run   # includes keycloakId → idpSubject
 npm run start:dev
 ```
 
@@ -20,24 +21,47 @@ npm run start:dev
 | `/health` | Liveness `{ status: "ok" }` |
 | `/api/hlu/ping` | `{ status: "pong", timestamp }` |
 | `/api/hlu/version` | App version info |
-| `POST /api/hlu/v1/auth/login` | Keycloak login (`username` + `password`) |
+| `GET /api/hlu/v1/auth/login` | Start WSO2 OIDC login (PKCE); returns `authorizeUrl` |
+| `POST /api/hlu/v1/auth/callback` | Exchange `code` + `state` for tokens |
 | `POST /api/hlu/v1/auth/refresh` | Refresh tokens |
-| `POST /api/hlu/v1/auth/logout` | Invalidate refresh token |
+| `POST /api/hlu/v1/auth/logout` | Revoke refresh token |
 | `GET /api/hlu/v1/auth/me` | Current user (Bearer token) |
 
 Default port: **3300** (`PORT` in `.env`).
 
-## Auth (Keycloak)
+## Auth (WSO2 Identity Server)
 
-Local Keycloak is expected at `http://localhost:3100` (admin / admin).
+Keycloak has been removed. Login uses **WSO2 IS** OIDC (Authorization Code + PKCE) against the **HLUMM** organization (`hlumm` app).
 
-```bash
-npm run keycloak:setup   # creates realm hlu, client hlu-server, user test/test
-```
+| Env | Purpose |
+|-----|---------|
+| `WSO2_BASE_URL` | IS base (`https://localhost:3101`) |
+| `WSO2_TENANT` | Tenant (`carbon.super`) |
+| `WSO2_ORG_ID` | Organization UUID (HLUMM) |
+| `WSO2_CLIENT_ID` / `WSO2_CLIENT_SECRET` | Application **Protocol** tab (OIDC client id/secret) |
+| `WSO2_REDIRECT_URIS` | SPA callbacks (must match the WSO2 app) |
+| `WSO2_ACCOUNT_URL` | Optional My Account URL (change password) |
+| `WSO2_TLS_INSECURE` | `true` for local self-signed HTTPS only |
 
-Env vars: `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET`.
+Discovery URL (loaded at startup):
 
-Entities live under `libs/entity/src/` (`bases/`, `enums/`, `entities/`).
+`{WSO2_BASE_URL}/t/{WSO2_TENANT}/o/{WSO2_ORG_ID}/oauth2/token/.well-known/openid-configuration`
+
+Register redirect URIs in WSO2, e.g.:
+
+- `http://localhost:5192/ui/hluwork/auth/callback`
+- `http://localhost:5191/ui/hlu/auth/callback`
+
+Also register **Allowed logout URLs** (post-logout redirects), e.g.:
+
+- `http://localhost:5192/ui/hluwork/auth/login`
+- `http://localhost:5191/ui/hlu/auth/login`
+
+Login uses `prompt=login` and logout redirects through WSO2 `oidc/logout` so SSO cannot silently re-enter the app.
+
+Prefer **JWT access tokens** on the WSO2 application (Protocol → Access Token). Opaque tokens still work via token introspection.
+
+Entities live under `libs/entity/src/` (`bases/`, `enums/`, `entities/`). Users store the IdP subject in `user_master.idpSubject`.
 
 ## Migrations (normal DB)
 
@@ -58,16 +82,5 @@ Entities live in `libs/entity/src/`. Migration files go under `migrations/`.
 ```bash
 npm run start:dev
 npm run build
-npm run deploy          # build + migration:run + start:prod (skips start on Vercel)
-npm run start:prod      # node dist/src/main.js
-npm run beautify
-npm run lint
-npm test
+npm run git:push
 ```
-
-### Vercel
-
-1. Set **Root Directory** to `hlu-server` (or the server branch checkout).
-2. Set env vars in the project (at least `DATABASE_URL`, plus `ALLOW_ORIGINS`, etc.) — there is no `.env` file on Vercel.
-3. Build Command: `npm run deploy` (or leave Nest’s default build if you run migrations separately).
-4. Do not set a Start Command; Nest runs as a Vercel Function from `src/main.ts`.

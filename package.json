@@ -32,7 +32,6 @@
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "git:push": "bash scripts/git-push.sh",
-    "keycloak:setup": "bash scripts/keycloak-setup.sh",
     "version:patch": "bash scripts/version.sh patch",
     "version:minor": "bash scripts/version.sh minor",
     "version:main": "bash scripts/version.sh major"

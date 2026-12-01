@@ -2,11 +2,12 @@ import {
   BadRequestException,
   Injectable,
   Logger,
+  OnModuleInit,
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'crypto';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { createRemoteJWKSet, jwtVerify, SignJWT } from 'jose';
 import type { Repository } from 'typeorm';
 import { UserMaster } from '@app/entity/entities/master/user-master.entity';
 import { UserRoleEnum } from '@app/entity/enums/user-role.enum';
@@ -15,30 +16,68 @@ import { UserUserRoleMapping } from '@app/entity/entities/mapping/user-user-role
 import { AppEnv } from '../../../resources/env/app.env';
 import type { AuthUser } from '../../../interfaces/auth-user.interface';
 import type {
-  KeycloakJwtPayload,
-  KeycloakTokenResponse,
-} from '../../../interfaces/keycloak-token.interface';
+  OidcJwtPayload,
+  OidcTokenResponse,
+} from '../../../interfaces/oidc-token.interface';
 
 type PendingLogin = {
   codeVerifier: string;
   redirectUri: string;
   returnTo: string;
-  expiresAt: number;
 };
 
-const PENDING_TTL_MS = 10 * 60 * 1000;
+/** Claims embedded in the OAuth `state` JWT (survives server restarts). */
+type LoginStateClaims = {
+  cv: string;
+  ru: string;
+  rt: string;
+};
+
+type OidcDiscovery = {
+  issuer: string;
+  authorization_endpoint: string;
+  token_endpoint: string;
+  jwks_uri: string;
+  end_session_endpoint?: string;
+  revocation_endpoint?: string;
+  introspection_endpoint?: string;
+  userinfo_endpoint?: string;
+};
+
+type IntrospectionResponse = {
+  active?: boolean;
+  sub?: string;
+  username?: string;
+  preferred_username?: string;
+  email?: string;
+  email_verified?: boolean;
+  given_name?: string;
+  family_name?: string;
+  client_id?: string;
+  aud?: string | string[];
+  exp?: number;
+  iat?: number;
+  iss?: string;
+  scope?: string;
+};
+
+const LOGIN_STATE_TTL = '10m';
 const ACTIVE_DELETED_TOKEN = 'NA';
 const ADMIN_ROLE_CODE = 'ADMIN';
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit {
   private readonly logger = new Logger(AuthService.name);
-  private readonly jwks: ReturnType<typeof createRemoteJWKSet>;
-  private readonly issuer: string;
-  private readonly authorizeUrl: string;
-  private readonly tokenUrl: string;
-  private readonly logoutUrl: string;
-  private readonly pendingLogins = new Map<string, PendingLogin>();
+  private jwks!: ReturnType<typeof createRemoteJWKSet>;
+  private issuer!: string;
+  private acceptedIssuers: string[] = [];
+  private authorizeUrl!: string;
+  private tokenUrl!: string;
+  private revocationUrl: string | null = null;
+  private endSessionUrl: string | null = null;
+  private introspectionUrl: string | null = null;
+  private userinfoUrl: string | null = null;
+  private ready = false;
 
   constructor(
     @InjectRepository(UserMaster)
@@ -47,65 +86,157 @@ export class AuthService {
     private readonly userRoleRepository: Repository<UserRoleMaster>,
     @InjectRepository(UserUserRoleMapping)
     private readonly userRoleMappingRepository: Repository<UserUserRoleMapping>,
-  ) {
-    const base = `${AppEnv.KEYCLOAK_URL}/realms/${AppEnv.KEYCLOAK_REALM}`;
-    this.issuer = base;
-    this.authorizeUrl = `${base}/protocol/openid-connect/auth`;
-    this.tokenUrl = `${base}/protocol/openid-connect/token`;
-    this.logoutUrl = `${base}/protocol/openid-connect/logout`;
-    this.jwks = createRemoteJWKSet(
-      new URL(`${base}/protocol/openid-connect/certs`),
+  ) {}
+
+  async onModuleInit() {
+    await this.loadDiscovery();
+  }
+
+  private discoveryUrl() {
+    const { WSO2_BASE_URL, WSO2_TENANT, WSO2_ORG_ID } = AppEnv;
+    return `${WSO2_BASE_URL}/t/${WSO2_TENANT}/o/${WSO2_ORG_ID}/oauth2/token/.well-known/openid-configuration`;
+  }
+
+  private async loadDiscovery() {
+    const url = this.discoveryUrl();
+    this.logger.log(`Loading WSO2 OIDC discovery: ${url}`);
+    const response = await fetch(url);
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(
+        `WSO2 OIDC discovery failed (${response.status}): ${text}`,
+      );
+    }
+
+    const discovery = (await response.json()) as OidcDiscovery;
+    if (
+      !discovery.issuer ||
+      !discovery.authorization_endpoint ||
+      !discovery.token_endpoint ||
+      !discovery.jwks_uri
+    ) {
+      throw new Error('WSO2 OIDC discovery is missing required endpoints');
+    }
+
+    this.issuer = discovery.issuer;
+    this.acceptedIssuers = this.buildAcceptedIssuers(discovery.issuer);
+    this.authorizeUrl = discovery.authorization_endpoint;
+    this.tokenUrl = discovery.token_endpoint;
+    this.revocationUrl = discovery.revocation_endpoint ?? null;
+    this.endSessionUrl = discovery.end_session_endpoint ?? null;
+    this.introspectionUrl = discovery.introspection_endpoint ?? null;
+    this.userinfoUrl = discovery.userinfo_endpoint ?? null;
+    this.jwks = createRemoteJWKSet(new URL(discovery.jwks_uri));
+    this.ready = true;
+    this.logger.log(
+      `WSO2 OIDC ready (issuer=${this.issuer}; accepted=${this.acceptedIssuers.join(', ')})`,
     );
   }
 
+  private buildAcceptedIssuers(discoveryIssuer: string) {
+    const { WSO2_BASE_URL, WSO2_TENANT, WSO2_ORG_ID } = AppEnv;
+    const base = WSO2_BASE_URL.replace(/\/$/, '');
+    return [
+      ...new Set(
+        [
+          discoveryIssuer,
+          `${base}/oauth2/token`,
+          `${base}/t/${WSO2_TENANT}/oauth2/token`,
+          `${base}/t/${WSO2_TENANT}/o/${WSO2_ORG_ID}/oauth2/token`,
+        ].filter(Boolean),
+      ),
+    ];
+  }
+
+  private loginStateSecret() {
+    return new TextEncoder().encode(
+      `hlu-login-state:${AppEnv.WSO2_CLIENT_SECRET}`,
+    );
+  }
+
+  private async signLoginState(pending: PendingLogin) {
+    return new SignJWT({
+      cv: pending.codeVerifier,
+      ru: pending.redirectUri,
+      rt: pending.returnTo,
+    } satisfies LoginStateClaims)
+      .setProtectedHeader({ alg: 'HS256' })
+      .setIssuedAt()
+      .setExpirationTime(LOGIN_STATE_TTL)
+      .setJti(randomBytes(16).toString('base64url'))
+      .sign(this.loginStateSecret());
+  }
+
+  private async parseLoginState(state: string): Promise<PendingLogin> {
+    try {
+      const { payload } = await jwtVerify(state, this.loginStateSecret());
+      const cv = typeof payload.cv === 'string' ? payload.cv : '';
+      const ru = typeof payload.ru === 'string' ? payload.ru : '';
+      const rt = typeof payload.rt === 'string' ? payload.rt : '/';
+      if (!cv || !ru) {
+        throw new Error('Login state missing PKCE claims');
+      }
+      return {
+        codeVerifier: cv,
+        redirectUri: this.assertAllowedRedirectUri(ru),
+        returnTo: this.sanitizeReturnTo(rt),
+      };
+    } catch (error) {
+      this.logger.debug(
+        `Login state verify failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw new UnauthorizedException('Invalid or expired login state');
+    }
+  }
+
+  private assertReady() {
+    if (!this.ready) {
+      throw new UnauthorizedException('Identity provider is not ready');
+    }
+  }
+
   /**
-   * Start Authorization Code + PKCE login; client redirects the browser to authorizeUrl.
-   * `kcAction=UPDATE_PASSWORD` opens Keycloak's password screen, then returns here.
+   * Start Authorization Code + PKCE login; client redirects the browser to WSO2.
+   * PKCE verifier is sealed into a signed `state` JWT (no in-memory store).
    */
-  startLogin(redirectUri: string, returnTo = '/', kcAction?: string) {
+  async startLogin(redirectUri: string, returnTo = '/') {
+    this.assertReady();
     const normalizedRedirect = this.assertAllowedRedirectUri(redirectUri);
-    const state = randomBytes(24).toString('base64url');
     const codeVerifier = randomBytes(32).toString('base64url');
     const codeChallenge = createHash('sha256')
       .update(codeVerifier)
       .digest('base64url');
 
-    this.purgeExpiredPending();
-    this.pendingLogins.set(state, {
+    const state = await this.signLoginState({
       codeVerifier,
       redirectUri: normalizedRedirect,
       returnTo: this.sanitizeReturnTo(returnTo),
-      expiresAt: Date.now() + PENDING_TTL_MS,
     });
 
     const params = new URLSearchParams({
-      client_id: AppEnv.KEYCLOAK_CLIENT_ID,
+      client_id: AppEnv.WSO2_CLIENT_ID,
       redirect_uri: normalizedRedirect,
       response_type: 'code',
       scope: 'openid profile email',
       state,
       code_challenge: codeChallenge,
       code_challenge_method: 'S256',
+      // Always require interactive login so a leftover WSO2 SSO cookie
+      // cannot silently sign the user back in after app logout.
+      prompt: 'login',
     });
-
-    if (kcAction === 'UPDATE_PASSWORD') {
-      params.set('kc_action', 'UPDATE_PASSWORD');
-    }
 
     return {
       authorizeUrl: `${this.authorizeUrl}?${params.toString()}`,
       state,
+      accountUrl: AppEnv.WSO2_ACCOUNT_URL || null,
     };
   }
 
-  /** Exchange Keycloak authorization code for tokens and sync the local user. */
+  /** Exchange WSO2 authorization code for tokens and sync the local user. */
   async completeLogin(code: string, state: string) {
-    this.purgeExpiredPending();
-    const pending = this.pendingLogins.get(state);
-    if (!pending) {
-      throw new UnauthorizedException('Invalid or expired login state');
-    }
-    this.pendingLogins.delete(state);
+    this.assertReady();
+    const pending = await this.parseLoginState(state);
 
     const tokens = await this.requestToken({
       grant_type: 'authorization_code',
@@ -114,7 +245,7 @@ export class AuthService {
       code_verifier: pending.codeVerifier,
     });
 
-    const payload = await this.verifyAccessToken(tokens.access_token);
+    const payload = await this.resolveLoginClaims(tokens);
     const user = await this.upsertUserFromToken(payload);
 
     return {
@@ -124,40 +255,95 @@ export class AuthService {
   }
 
   async refresh(refreshToken: string) {
+    this.assertReady();
     const tokens = await this.requestToken({
       grant_type: 'refresh_token',
       refresh_token: refreshToken,
     });
 
-    const payload = await this.verifyAccessToken(tokens.access_token);
+    const payload = await this.resolveLoginClaims(tokens);
     const user = await this.upsertUserFromToken(payload);
 
     return this.toAuthResponse(tokens, user);
   }
 
-  async logout(refreshToken?: string) {
-    if (!refreshToken) {
-      return { success: true };
+  /**
+   * Revoke refresh token and return an RP-initiated logout URL so the browser
+   * can clear the WSO2 SSO session (not just the app tokens).
+   */
+  async logout(options?: {
+    refreshToken?: string;
+    idToken?: string;
+    postLogoutRedirectUri?: string;
+  }) {
+    this.assertReady();
+
+    if (options?.refreshToken && this.revocationUrl) {
+      const body = new URLSearchParams({
+        client_id: AppEnv.WSO2_CLIENT_ID,
+        client_secret: AppEnv.WSO2_CLIENT_SECRET,
+        token: options.refreshToken,
+        token_type_hint: 'refresh_token',
+      });
+
+      const response = await fetch(this.revocationUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body,
+      });
+
+      if (!response.ok && response.status !== 204) {
+        const text = await response.text();
+        this.logger.warn(
+          `WSO2 token revoke failed: ${response.status} ${text}`,
+        );
+      }
     }
 
-    const body = new URLSearchParams({
-      client_id: AppEnv.KEYCLOAK_CLIENT_ID,
-      client_secret: AppEnv.KEYCLOAK_CLIENT_SECRET,
-      refresh_token: refreshToken,
-    });
+    return {
+      success: true,
+      endSessionUrl: this.buildEndSessionUrl(
+        options?.idToken,
+        options?.postLogoutRedirectUri,
+      ),
+    };
+  }
 
-    const response = await fetch(this.logoutUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body,
-    });
-
-    if (!response.ok && response.status !== 204) {
-      const text = await response.text();
-      this.logger.warn(`Keycloak logout failed: ${response.status} ${text}`);
+  private buildEndSessionUrl(
+    idToken?: string,
+    postLogoutRedirectUri?: string,
+  ): string | null {
+    if (!this.endSessionUrl) {
+      return null;
     }
 
-    return { success: true };
+    const params = new URLSearchParams({
+      client_id: AppEnv.WSO2_CLIENT_ID,
+    });
+
+    if (idToken?.trim()) {
+      params.set('id_token_hint', idToken.trim());
+    }
+
+    const postLogout = postLogoutRedirectUri?.trim();
+    if (postLogout) {
+      // Allow login pages derived from registered callback URIs, or exact allowlist hits.
+      const allowed =
+        AppEnv.WSO2_REDIRECT_URIS.includes(postLogout) ||
+        AppEnv.WSO2_REDIRECT_URIS.some((callback) => {
+          const loginUri = callback.replace(/\/auth\/callback\/?$/, '/auth/login');
+          return loginUri === postLogout;
+        });
+      if (allowed) {
+        params.set('post_logout_redirect_uri', postLogout);
+      } else {
+        this.logger.warn(
+          `Ignoring unallowlisted postLogoutRedirectUri: ${postLogout}`,
+        );
+      }
+    }
+
+    return `${this.endSessionUrl}?${params.toString()}`;
   }
 
   async me(authUser: AuthUser) {
@@ -180,14 +366,14 @@ export class AuthService {
     }
 
     // Hot path for every authenticated request — lookup only (no upsert/save).
-    // Full sync from Keycloak claims happens on login/refresh via upsertUserFromToken.
+    // Full sync from IdP claims happens on login/refresh via upsertUserFromToken.
     let user = await this.userRepository.findOne({
-      where: { keycloakId: payload.sub, active: true },
+      where: { idpSubject: payload.sub, active: true },
     });
 
     if (!user) {
       const inactive = await this.userRepository.findOne({
-        where: { keycloakId: payload.sub, active: false },
+        where: { idpSubject: payload.sub, active: false },
       });
       if (inactive) {
         throw new UnauthorizedException('User account is inactive');
@@ -197,7 +383,7 @@ export class AuthService {
 
     return {
       id: user.id,
-      keycloakId: user.keycloakId,
+      idpSubject: user.idpSubject,
       username: user.username,
       email: user.email,
       role: user.role,
@@ -210,7 +396,7 @@ export class AuthService {
     }
 
     const trimmed = redirectUri.trim();
-    if (!AppEnv.KEYCLOAK_REDIRECT_URIS.includes(trimmed)) {
+    if (!AppEnv.WSO2_REDIRECT_URIS.includes(trimmed)) {
       throw new BadRequestException('redirectUri is not allowed');
     }
 
@@ -227,27 +413,215 @@ export class AuthService {
     return returnTo;
   }
 
-  private purgeExpiredPending() {
-    const now = Date.now();
-    for (const [key, value] of this.pendingLogins) {
-      if (value.expiresAt <= now) {
-        this.pendingLogins.delete(key);
+  private isJwt(token: string) {
+    return token.split('.').length === 3;
+  }
+
+  /** Login / refresh: prefer signed `id_token` (always JWT); else access token. */
+  private async resolveLoginClaims(
+    tokens: OidcTokenResponse,
+  ): Promise<OidcJwtPayload> {
+    let claims: OidcJwtPayload;
+    if (tokens.id_token) {
+      claims = await this.verifyIdToken(tokens.id_token);
+    } else {
+      claims = await this.resolveAccessTokenClaims(tokens.access_token);
+    }
+
+    claims = this.normalizeOidcClaims(claims);
+
+    // Also merge access-token JWT claims (WSO2 often puts username there).
+    if (this.isJwt(tokens.access_token)) {
+      try {
+        const accessClaims = this.normalizeOidcClaims(
+          await this.verifyJwtAccessToken(tokens.access_token),
+        );
+        claims = {
+          ...accessClaims,
+          ...claims,
+          sub: claims.sub,
+        };
+      } catch {
+        // Access token verify is best-effort during login claim enrichment.
       }
+    }
+
+    // WSO2 ID tokens often omit username/email/name — fill from userinfo.
+    return this.enrichClaimsFromUserInfo(claims, tokens.access_token);
+  }
+
+  private async enrichClaimsFromUserInfo(
+    claims: OidcJwtPayload,
+    accessToken: string,
+  ): Promise<OidcJwtPayload> {
+    const needsProfile =
+      !this.resolveUsernameClaim(claims) ||
+      claims.email === undefined ||
+      (claims.given_name === undefined &&
+        claims.family_name === undefined &&
+        claims.name === undefined);
+
+    if (!needsProfile) {
+      return claims;
+    }
+
+    const profile = this.normalizeOidcClaims(
+      await this.fetchUserInfo(accessToken),
+    );
+    if (!profile || Object.keys(profile).length === 0) {
+      return claims;
+    }
+
+    return {
+      ...claims,
+      ...profile,
+      // Keep verified token subject as source of truth for identity linking.
+      sub: claims.sub,
+    };
+  }
+
+  /**
+   * Map WSO2 claim dialect URIs onto standard OIDC claim names.
+   */
+  private normalizeOidcClaims(
+    input: Partial<OidcJwtPayload> | Record<string, unknown>,
+  ): OidcJwtPayload {
+    const raw = { ...input } as Record<string, unknown>;
+    const read = (...keys: string[]) => {
+      for (const key of keys) {
+        const value = raw[key];
+        if (typeof value === 'string' && value.trim()) {
+          return value.trim();
+        }
+      }
+      return undefined;
+    };
+
+    const preferredUsername = read(
+      'preferred_username',
+      'username',
+      'upn',
+      'http://wso2.org/claims/username',
+      'http://wso2.org/claims/userprincipal',
+    );
+    const email = read(
+      'email',
+      'http://wso2.org/claims/emailaddress',
+      'http://wso2.org/claims/email',
+    );
+    const givenName = read(
+      'given_name',
+      'http://wso2.org/claims/givenname',
+      'http://wso2.org/claims/firstname',
+    );
+    const familyName = read(
+      'family_name',
+      'http://wso2.org/claims/lastname',
+      'http://wso2.org/claims/surname',
+    );
+    const name = read('name', 'http://wso2.org/claims/fullname');
+
+    const subRaw = raw.sub;
+    const sub =
+      typeof subRaw === 'string' && subRaw
+        ? subRaw
+        : typeof preferredUsername === 'string'
+          ? preferredUsername
+          : '';
+
+    return {
+      ...raw,
+      sub,
+      preferred_username:
+        preferredUsername ??
+        (typeof raw.preferred_username === 'string'
+          ? raw.preferred_username
+          : undefined),
+      username:
+        preferredUsername ??
+        (typeof raw.username === 'string' ? raw.username : undefined),
+      email: email ?? (typeof raw.email === 'string' ? raw.email : undefined),
+      given_name:
+        givenName ??
+        (typeof raw.given_name === 'string' ? raw.given_name : undefined),
+      family_name:
+        familyName ??
+        (typeof raw.family_name === 'string' ? raw.family_name : undefined),
+      name: name ?? (typeof raw.name === 'string' ? raw.name : undefined),
+      email_verified:
+        typeof raw.email_verified === 'boolean'
+          ? raw.email_verified
+          : undefined,
+    };
+  }
+
+  private async readResponseJson<T>(
+    response: Response,
+    label: string,
+  ): Promise<T | null> {
+    const text = await response.text();
+    if (!text.trim()) {
+      this.logger.debug(`${label}: empty response body (${response.status})`);
+      return null;
+    }
+    try {
+      return JSON.parse(text) as T;
+    } catch (error) {
+      this.logger.warn(
+        `${label}: invalid JSON (${response.status}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
     }
   }
 
-  private async verifyAccessToken(
-    accessToken: string,
-  ): Promise<KeycloakJwtPayload> {
+  private async verifyIdToken(idToken: string): Promise<OidcJwtPayload> {
+    this.assertReady();
     try {
-      // Keycloak access tokens typically use aud=account; validate issuer + signature only.
+      const { payload } = await jwtVerify(idToken, this.jwks, {
+        issuer: this.acceptedIssuers,
+        audience: AppEnv.WSO2_CLIENT_ID,
+      });
+      return this.normalizeOidcClaims(payload as OidcJwtPayload);
+    } catch (error) {
+      this.logger.debug(
+        `ID token verification failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw new UnauthorizedException('Invalid ID token');
+    }
+  }
+
+  /**
+   * API bearer validation: JWT access tokens via JWKS; opaque tokens via
+   * WSO2 introspection (and userinfo for profile claims when needed).
+   */
+  private async resolveAccessTokenClaims(
+    accessToken: string,
+  ): Promise<OidcJwtPayload> {
+    if (this.isJwt(accessToken)) {
+      return this.verifyJwtAccessToken(accessToken);
+    }
+    return this.introspectAccessToken(accessToken);
+  }
+
+  private async verifyJwtAccessToken(
+    accessToken: string,
+  ): Promise<OidcJwtPayload> {
+    this.assertReady();
+    try {
       const { payload } = await jwtVerify(accessToken, this.jwks, {
-        issuer: this.issuer,
+        issuer: this.acceptedIssuers,
       });
 
-      const claims = payload as KeycloakJwtPayload;
-      if (claims.azp && claims.azp !== AppEnv.KEYCLOAK_CLIENT_ID) {
-        throw new UnauthorizedException('Token client mismatch');
+      const claims = this.normalizeOidcClaims(payload as OidcJwtPayload);
+      const tokenClient =
+        (typeof claims.azp === 'string' ? claims.azp : undefined) ||
+        (typeof claims.client_id === 'string' ? claims.client_id : undefined) ||
+        (typeof claims.aud === 'string' ? claims.aud : undefined);
+      if (tokenClient && tokenClient !== AppEnv.WSO2_CLIENT_ID) {
+        const audList = Array.isArray(claims.aud) ? claims.aud : [];
+        if (!audList.includes(AppEnv.WSO2_CLIENT_ID)) {
+          throw new UnauthorizedException('Token client mismatch');
+        }
       }
 
       return claims;
@@ -262,31 +636,158 @@ export class AuthService {
     }
   }
 
+  private async introspectAccessToken(
+    accessToken: string,
+  ): Promise<OidcJwtPayload> {
+    this.assertReady();
+    if (!this.introspectionUrl) {
+      throw new UnauthorizedException(
+        'Opaque access tokens require WSO2 introspection',
+      );
+    }
+
+    const body = new URLSearchParams({
+      token: accessToken,
+      token_type_hint: 'access_token',
+      client_id: AppEnv.WSO2_CLIENT_ID,
+      client_secret: AppEnv.WSO2_CLIENT_SECRET,
+    });
+
+    const response = await fetch(this.introspectionUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      this.logger.debug(
+        `WSO2 introspection failed: ${response.status} ${text}`,
+      );
+      throw new UnauthorizedException('Invalid access token');
+    }
+
+    const data = await this.readResponseJson<IntrospectionResponse>(
+      response,
+      'WSO2 introspection',
+    );
+    if (!data?.active) {
+      throw new UnauthorizedException('Invalid access token');
+    }
+
+    let claims = this.normalizeOidcClaims({
+      sub: data.sub ?? data.username ?? '',
+      preferred_username: data.preferred_username ?? data.username,
+      username: data.username,
+      email: data.email,
+      email_verified: data.email_verified,
+      given_name: data.given_name,
+      family_name: data.family_name,
+      client_id: data.client_id,
+      aud: data.aud,
+      exp: data.exp,
+      iat: data.iat,
+      iss: data.iss,
+    });
+
+    if ((!claims.sub || !this.resolveUsernameClaim(claims)) && this.userinfoUrl) {
+      claims = this.normalizeOidcClaims({
+        ...claims,
+        ...(await this.fetchUserInfo(accessToken)),
+        sub: claims.sub,
+      });
+    }
+
+    if (!claims.sub) {
+      throw new UnauthorizedException('Token missing subject');
+    }
+
+    if (data.client_id && data.client_id !== AppEnv.WSO2_CLIENT_ID) {
+      throw new UnauthorizedException('Token client mismatch');
+    }
+
+    return claims;
+  }
+
+  private async fetchUserInfo(
+    accessToken: string,
+  ): Promise<Partial<OidcJwtPayload>> {
+    if (!this.userinfoUrl) {
+      return {};
+    }
+
+    const response = await fetch(this.userinfoUrl, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/json',
+      },
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      this.logger.debug(
+        `WSO2 userinfo failed: ${response.status} ${text.slice(0, 200)}`,
+      );
+      return {};
+    }
+
+    const data = await this.readResponseJson<Record<string, unknown>>(
+      response,
+      'WSO2 userinfo',
+    );
+    return data ?? {};
+  }
+
+  private async verifyAccessToken(
+    accessToken: string,
+  ): Promise<OidcJwtPayload> {
+    return this.resolveAccessTokenClaims(accessToken);
+  }
+
+  /**
+   * Find by WSO2 user id (`idpSubject` = OIDC `sub`) only.
+   * If found: update username, email, firstName, lastName from IdP claims.
+   * Never uses `sub` as username. Never reads or writes employee.
+   */
   private async upsertUserFromToken(
-    payload: KeycloakJwtPayload,
+    payload: OidcJwtPayload,
   ): Promise<UserMaster> {
     if (!payload.sub) {
       throw new UnauthorizedException('Token missing subject');
     }
 
-    const username =
-      payload.preferred_username?.trim() ||
-      payload.email?.trim() ||
-      payload.sub;
+    const idpSubject = payload.sub;
+    const username = this.resolveUsernameClaim(payload);
+    const { firstName, lastName } = this.resolveNames(payload);
 
+    if (!username) {
+      this.logger.warn(
+        `WSO2 login for sub=${idpSubject} has no username claim (preferred_username/username). email=${payload.email ?? 'n/a'}`,
+      );
+    } else {
+      this.logger.debug(
+        `WSO2 login for sub=${idpSubject} resolved username=${username}`,
+      );
+    }
+
+    // Lookup by WSO2 user id only — source of truth for identity linking.
     let user = await this.userRepository.findOne({
-      where: { keycloakId: payload.sub },
+      where: { idpSubject },
       relations: { profileImage: true, coverImage: true },
     });
 
     if (!user) {
+      if (!username) {
+        throw new UnauthorizedException(
+          'Identity provider did not return a username',
+        );
+      }
       user = this.userRepository.create({
-        keycloakId: payload.sub,
+        idpSubject,
         username,
         email: payload.email ?? null,
         emailVerified: payload.email_verified ?? false,
-        firstName: payload.given_name ?? null,
-        lastName: payload.family_name ?? null,
+        firstName: firstName ?? null,
+        lastName: lastName ?? null,
         role: this.resolveRole(payload),
         lastLoginAt: new Date(),
         active: true,
@@ -295,11 +796,22 @@ export class AuthService {
       if (!user.active) {
         throw new UnauthorizedException('User account is inactive');
       }
-      user.username = username;
-      user.email = payload.email ?? user.email;
-      user.emailVerified = payload.email_verified ?? user.emailVerified;
-      user.firstName = payload.given_name ?? user.firstName;
-      user.lastName = payload.family_name ?? user.lastName;
+      // Update profile from IdP; never overwrite username with WSO2 user id.
+      if (username) {
+        user.username = username;
+      }
+      if (payload.email !== undefined) {
+        user.email = payload.email ?? null;
+      }
+      if (payload.email_verified !== undefined) {
+        user.emailVerified = payload.email_verified;
+      }
+      if (firstName !== undefined) {
+        user.firstName = firstName;
+      }
+      if (lastName !== undefined) {
+        user.lastName = lastName;
+      }
       user.role = this.resolveRole(payload, user.role);
       user.lastLoginAt = new Date();
     }
@@ -318,6 +830,63 @@ export class AuthService {
       relations: { profileImage: true, coverImage: true },
     });
     return withImages ?? saved;
+  }
+
+  /**
+   * Login name from IdP claims only. Never returns OIDC `sub` / WSO2 user id.
+   * Prefers real usernames over email.
+   */
+  private resolveUsernameClaim(payload: OidcJwtPayload): string | null {
+    const candidates = [
+      payload.preferred_username,
+      payload.username,
+      payload.upn,
+      typeof payload['http://wso2.org/claims/username'] === 'string'
+        ? payload['http://wso2.org/claims/username']
+        : undefined,
+    ];
+
+    for (const raw of candidates) {
+      const value = typeof raw === 'string' ? raw.trim() : '';
+      if (!value) {
+        continue;
+      }
+      // Guard against IdPs that echo `sub` into username-like claims.
+      if (payload.sub && value === payload.sub) {
+        continue;
+      }
+      return value;
+    }
+
+    return null;
+  }
+
+  /** Map IdP name claims → first/last. Undefined means “claim absent, keep existing”. */
+  private resolveNames(payload: OidcJwtPayload): {
+    firstName: string | null | undefined;
+    lastName: string | null | undefined;
+  } {
+    const hasGiven = payload.given_name !== undefined;
+    const hasFamily = payload.family_name !== undefined;
+    if (hasGiven || hasFamily) {
+      return {
+        firstName: hasGiven ? (payload.given_name?.trim() || null) : undefined,
+        lastName: hasFamily ? (payload.family_name?.trim() || null) : undefined,
+      };
+    }
+
+    const full = payload.name?.trim();
+    if (!full) {
+      return { firstName: undefined, lastName: undefined };
+    }
+    const parts = full.split(/\s+/);
+    if (parts.length === 1) {
+      return { firstName: parts[0], lastName: null };
+    }
+    return {
+      firstName: parts[0],
+      lastName: parts.slice(1).join(' '),
+    };
   }
 
   private isSystemAdmin(username: string) {
@@ -377,14 +946,28 @@ export class AuthService {
     );
   }
 
+  private asRoleList(value: string | string[] | undefined): string[] {
+    if (!value) {
+      return [];
+    }
+    if (Array.isArray(value)) {
+      return value.map((role) => String(role).toUpperCase());
+    }
+    return [String(value).toUpperCase()];
+  }
+
   private resolveRole(
-    payload: KeycloakJwtPayload,
+    payload: OidcJwtPayload,
     fallback: UserRoleEnum = UserRoleEnum.STAFF,
   ): UserRoleEnum {
     const roles = [
-      ...(payload.realm_access?.roles ?? []),
-      ...(payload.resource_access?.[AppEnv.KEYCLOAK_CLIENT_ID]?.roles ?? []),
-    ].map((role) => role.toUpperCase());
+      ...this.asRoleList(payload.roles),
+      ...this.asRoleList(payload.groups),
+      ...(payload.realm_access?.roles ?? []).map((role) => role.toUpperCase()),
+      ...(payload.resource_access?.[AppEnv.WSO2_CLIENT_ID]?.roles ?? []).map(
+        (role) => role.toUpperCase(),
+      ),
+    ];
 
     if (roles.includes('ADMIN') || roles.includes('REALM-ADMIN')) {
       return UserRoleEnum.ADMIN;
@@ -401,10 +984,11 @@ export class AuthService {
 
   private async requestToken(
     fields: Record<string, string>,
-  ): Promise<KeycloakTokenResponse> {
+  ): Promise<OidcTokenResponse> {
+    this.assertReady();
     const body = new URLSearchParams({
-      client_id: AppEnv.KEYCLOAK_CLIENT_ID,
-      client_secret: AppEnv.KEYCLOAK_CLIENT_SECRET,
+      client_id: AppEnv.WSO2_CLIENT_ID,
+      client_secret: AppEnv.WSO2_CLIENT_SECRET,
       ...fields,
     });
 
@@ -414,27 +998,30 @@ export class AuthService {
       body,
     });
 
-    const data = (await response.json()) as KeycloakTokenResponse & {
-      error?: string;
-      error_description?: string;
-    };
+    const data = await this.readResponseJson<
+      OidcTokenResponse & {
+        error?: string;
+        error_description?: string;
+      }
+    >(response, 'WSO2 token');
 
-    if (!response.ok || !data.access_token) {
+    if (!response.ok || !data?.access_token) {
       throw new UnauthorizedException(
-        data.error_description || data.error || 'Authentication failed',
+        data?.error_description || data?.error || 'Authentication failed',
       );
     }
 
     return data;
   }
 
-  private toAuthResponse(tokens: KeycloakTokenResponse, user: UserMaster) {
+  private toAuthResponse(tokens: OidcTokenResponse, user: UserMaster) {
     return {
       accessToken: tokens.access_token,
       refreshToken: tokens.refresh_token,
       expiresIn: tokens.expires_in,
-      refreshExpiresIn: tokens.refresh_expires_in,
+      refreshExpiresIn: tokens.refresh_expires_in ?? tokens.expires_in,
       tokenType: tokens.token_type,
+      idToken: tokens.id_token ?? null,
       user: this.toPublicUser(user),
     };
   }
@@ -442,7 +1029,7 @@ export class AuthService {
   private toPublicUser(user: UserMaster) {
     return {
       id: user.id,
-      keycloakId: user.keycloakId,
+      idpSubject: user.idpSubject,
       username: user.username,
       email: user.email,
       emailVerified: user.emailVerified,

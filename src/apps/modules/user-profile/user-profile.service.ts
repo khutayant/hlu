@@ -116,7 +116,7 @@ export class UserProfileService {
 export function toPublicUserProfile(user: UserMaster) {
   return {
     id: user.id,
-    keycloakId: user.keycloakId,
+    idpSubject: user.idpSubject,
     username: user.username,
     email: user.email,
     emailVerified: user.emailVerified,
